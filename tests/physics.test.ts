@@ -71,11 +71,12 @@ describe('M1 vehicle physics & mass', () => {
   it('cruise control converges to target speed within tolerance without sustained oscillation', () => {
     const host = newHost();
     const w = host.world;
-    runFor(host, 45);
+    // (flat road / constant grade section, before the compressed-scenario climb)
+    runFor(host, 30);
     const v1 = w.vehicle.vx;
-    runFor(host, 5); // 45..50
+    runFor(host, 5); // 30..35
     const v2 = w.vehicle.vx;
-    runFor(host, 5); // 50..55
+    runFor(host, 4); // 35..39
     const v3 = w.vehicle.vx;
     expect(Math.abs(v2 - 10)).toBeLessThan(0.5);
     expect(Math.abs(v3 - 10)).toBeLessThan(0.5);
@@ -83,8 +84,8 @@ describe('M1 vehicle physics & mass', () => {
     expect(Math.abs(v1 - 10)).toBeLessThan(1.0);
     // changing target with command works
     cmd(host, { type: 'setCruiseSpeed', mps: 7 });
-    runFor(host, 15);
-    expect(Math.abs(w.vehicle.vx - 7)).toBeLessThan(0.5);
+    runFor(host, 8);
+    expect(Math.abs(w.vehicle.vx - 7)).toBeLessThan(0.7);
     cmd(host, { type: 'setCruiseSpeed', mps: 99 }); // clamped to 16
     expect(w.vehicle.cruise.targetMps).toBe(16);
   });

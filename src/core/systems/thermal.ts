@@ -95,6 +95,7 @@ export function stepThermal(world: WorldState, ctx: SimContext): void {
     const derateC = node.derateC ?? T.engineOverheatDerateC;
     if (!eng.derated && node.tempC >= derateC) {
       eng.derated = true;
+      world.flags.everDerated = true;
       ctx.emit({ type: 'engineDerated', on: true, tempC: node.tempC });
     } else if (eng.derated && node.tempC <= derateC - T.engineDerateHysteresisC) {
       eng.derated = false;

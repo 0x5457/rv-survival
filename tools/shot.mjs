@@ -34,31 +34,42 @@ async function pauseSim() {
   await page.evaluate(() => window.__rv.setPaused(true));
 }
 const mode = process.argv[2] ?? 'start';
+const curT = () => page.evaluate(() => window.__rv.host.world.scenario.elapsedS);
+async function advanceTo(targetT) {
+  const t = await curT();
+  if (targetT > t) await advance(targetT - t);
+}
+async function clickStart() {
+  await page.click('#btn-start');
+  await settle(200);
+}
 
 if (mode === 'start') {
   await settle(900);
   await shot('01-start');
 } else if (mode === 'cold') {
+  await clickStart();
   await pauseSim();
-  await advance(150);
+  await advanceTo(40.2);
   await key('Digit2'); // open V_cab
-  await advance(55);
+  await advanceTo(72);
   await shot('02-coldnight');
-  await advance(31);
+  await advanceTo(103.5);
   await shot('03-before-bump');
-  await advance(2.2);
+  await advanceTo(108.6);
   await shot('04-burst');
-  await advance(1.5);
+  await advanceTo(110.0);
   await shot('05-leak-short');
-  await advance(0.9);
+  await advanceTo(111.3);
   await shot('06-fire');
-  await advance(2.2);
+  await advanceTo(113.2);
   await shot('07-crew-action');
-  await advance(3.6);
+  await advanceTo(117.6);
   await shot('08-fire-out');
-  await advance(15);
+  await advanceTo(128.5);
   await shot('09-recovered');
 } else if (mode === 'play') {
+  await clickStart();
   await settle(700);
   await page.keyboard.press('ArrowUp');
   await settle(2600);

@@ -12,6 +12,7 @@ import { Sfx } from './audio';
 
 const AUTO_KEY = 'rv.save.auto';
 const MANUAL_KEY = 'rv.save.manual';
+const BEST_KEY = 'rv.best.v1';
 
 const stage = document.getElementById('stage') as HTMLElement;
 const canvas = document.getElementById('screen') as HTMLCanvasElement;
@@ -21,8 +22,19 @@ if (!stage || !canvas || !hudRoot) throw new Error('missing page elements');
 
 // ------------------------------------------------------------------ state
 let host = new SimHost(createWorld());
+let started = false;
 let paused = false;
 let timeScale = 1;
+let bestRecord: { stars: number; timeS: number } | null = null;
+try {
+  const rawBest = localStorage.getItem(BEST_KEY);
+  if (rawBest) {
+    const b = JSON.parse(rawBest) as { stars?: number; timeS?: number };
+    if (typeof b.stars === 'number' && typeof b.timeS === 'number') bestRecord = { stars: b.stars, timeS: b.timeS };
+  }
+} catch {
+  bestRecord = null;
+}
 let summaryDismissed = false;
 let helpOpen = false;
 let helpWasPaused = false;
@@ -33,6 +45,30 @@ const mouseBuf = { x: -1, y: -1 };
 
 const renderer = new Renderer(canvas);
 const sfx = new Sfx();
+
+function startGame(): void {
+  if (started) return;
+  started = true;
+  paused = false;
+  hud.showStart(false);
+  sfx.chime();
+}
+
+function recordBest(sum: { result: string; stars?: number; timeS: number }): void {
+  if (sum.result !== 'success') return;
+  const stars = Math.max(0, Math.min(3, sum.stars ?? 0));
+  if (stars <= 0) return;
+  const cand = { stars, timeS: sum.timeS };
+  const better = !bestRecord || cand.stars > bestRecord.stars || (cand.stars === bestRecord.stars && cand.timeS < bestRecord.timeS);
+  if (!better) return;
+  bestRecord = cand;
+  try {
+    localStorage.setItem(BEST_KEY, JSON.stringify(cand));
+  } catch {
+    /* ignore */
+  }
+  hud.setBest(bestRecord);
+}
 
 // ------------------------------------------------------------------ layout: integer scale 640×360, HUD scales with stage
 function fitStage(): void {
@@ -68,6 +104,8 @@ function loadGame(): void {
     summaryDismissed = false;
     selectedItemId = 0;
     paused = false;
+    started = true;
+    hud.showStart(false);
     if (helpOpen) {
       helpOpen = false;
       hud.showHelp(false);
@@ -85,6 +123,8 @@ function restartGame(): void {
   summaryDismissed = false;
   selectedItemId = 0;
   paused = false;
+  started = true;
+  hud.showStart(false);
   if (helpOpen) {
     helpOpen = false;
     hud.showHelp(false);
@@ -143,6 +183,7 @@ function handleEvents(events: DomainEvent[], world: WorldState): void {
         break;
       case 'scenarioEnded':
         summaryDismissed = false;
+        recordBest(e.summary);
         if (e.result === 'success') sfx.success();
         else sfx.fail();
         tryAutoSave('自动存档（结算）');
@@ -186,7 +227,11 @@ function changeCruiseSpeed(delta: number): void {
 function doAction(action: string, payload?: string): void {
   sfx.unlock();
   const w = host.world;
+  if (!started && action !== 'start' && action !== 'load') return;
   switch (action) {
+    case 'start':
+      startGame();
+      break;
     case 'valve':
       toggleValveByLabel(payload ?? '');
       break;
@@ -269,6 +314,7 @@ function doAction(action: string, payload?: string): void {
 }
 
 const hud = new Hud(hudRoot, { onAction: (action, payload) => doAction(action, payload) });
+hud.setBest(bestRecord);
 
 // ------------------------------------------------------------------ keyboard
 function isTypingTarget(ev: KeyboardEvent): boolean {
@@ -285,6 +331,13 @@ window.addEventListener('keydown', (ev) => {
     ev.preventDefault();
     if (ev.code === 'F1') debug = !debug;
     else heatView = !heatView;
+    return;
+  }
+  if (!started) {
+    if (ev.code === 'Enter' || ev.code === 'Space' || ev.code === 'NumpadEnter') {
+      ev.preventDefault();
+      startGame();
+    }
     return;
   }
   if (helpOpen) {
@@ -351,7 +404,7 @@ window.addEventListener('keydown', (ev) => {
 });
 
 window.addEventListener('keyup', (ev) => {
-  if (ev.code === 'Space') {
+  if (ev.code === 'Space' && started) {
     ev.preventDefault();
     host.enqueue({ type: 'holdBrake', down: false });
   }
@@ -428,7 +481,9 @@ function frame(now: number): void {
   if (pendingEvents.length) handleEvents(pendingEvents, world);
 
   let dtSim = 0;
-  if (!paused) {
+  if (!started) {
+    acc = 0;
+  } else if (!paused) {
     acc += dtReal * timeScale;
     const maxSteps = Math.ceil(MAX_CATCHUP_STEPS * Math.max(1, timeScale));
     let steps = 0;
@@ -444,7 +499,7 @@ function frame(now: number): void {
   } else {
     acc = 0;
   }
-  const alpha = paused ? 1 : Math.max(0, Math.min(1, acc / DT));
+  const alpha = !started || paused ? 1 : Math.max(0, Math.min(1, acc / DT));
   renderer.render(world, {
     alpha,
     dtReal,
@@ -471,10 +526,11 @@ declare global {
       renderer: Renderer;
       enqueue: (cmd: Command) => void;
       doAction: (action: string, payload?: string) => void;
-      getState: () => { paused: boolean; timeScale: number; summaryDismissed: boolean; selectedItemId: number; helpOpen: boolean };
+      getState: () => { paused: boolean; timeScale: number; summaryDismissed: boolean; selectedItemId: number; helpOpen: boolean; started: boolean };
       setPaused: (p: boolean) => void;
       setTimeScale: (s: number) => void;
       advance: (seconds: number) => void;
+      start: () => void;
     };
   }
 }
@@ -485,12 +541,15 @@ window.__rv = {
   renderer,
   enqueue,
   doAction,
-  getState: () => ({ paused, timeScale, summaryDismissed, selectedItemId, helpOpen }),
+  getState: () => ({ paused, timeScale, summaryDismissed, selectedItemId, helpOpen, started }),
   setPaused: (p: boolean) => {
     paused = p;
   },
   setTimeScale: (s: number) => {
     timeScale = s;
+  },
+  start: () => {
+    startGame();
   },
   advance: (seconds: number) => {
     // QA / dev fast-forward: same per-step path as the frame loop (events, fx, autosaves), camera snapped afterwards
@@ -501,6 +560,7 @@ window.__rv = {
       renderer.capturePrev(host.world);
       const rep = host.step();
       handleEvents(rep.events, host.world);
+      renderer.fastForwardFx(host.world, DT);
     }
     handleEvents(host.applyPending(), host.world);
     renderer.snapCamera(host.world);

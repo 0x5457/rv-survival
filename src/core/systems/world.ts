@@ -153,6 +153,10 @@ export function buildSummary(world: WorldState, result: 'success' | 'failed', re
   for (const c of world.crew) if (c) minTemp = Math.min(minTemp, c.needs.bodyTempC);
   const initCom = (world.derived.initialComX as number) ?? mass.comLocal.x;
   const initRear = (world.derived.initialRearLoadN as number) ?? mass.rearLoadN;
+  const zeroFire = world.scenario.stats.firesStarted === 0;
+  const zeroDerate = world.flags.everDerated !== true;
+  const stars = result === 'success' ? 1 + (zeroFire ? 1 : 0) + (zeroDerate ? 1 : 0) : 0;
+  const rank = stars >= 3 ? '公路之王' : stars === 2 ? '老司机' : stars === 1 ? '新手上路' : '未完待续';
   return {
     timeS: world.scenario.elapsedS,
     firesStarted: world.scenario.stats.firesStarted,
@@ -169,6 +173,10 @@ export function buildSummary(world: WorldState, result: 'success' | 'failed', re
     rearLoadDeltaN: mass.rearLoadN - initRear,
     result,
     reason,
+    stars,
+    rank,
+    zeroFire,
+    zeroDerate,
   };
 }
 

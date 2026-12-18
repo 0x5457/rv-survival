@@ -459,6 +459,11 @@ export interface ScenarioSummary {
   rearLoadDeltaN: number;
   result: 'success' | 'failed';
   reason: string;
+  // star rating: 1★ success, +1★ zero fire, +1★ engine never derated
+  stars: number;
+  rank: string;
+  zeroFire: boolean;
+  zeroDerate: boolean;
 }
 
 // ---------------------------------------------------------------- world root

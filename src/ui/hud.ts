@@ -48,7 +48,7 @@ const TEMPLATE = `
 
 <div id="hud-tr">
   <div class="panel" id="panel-thermal">
-    <div class="panel-title"><span>热管理</span><span id="hud-eng-state" class="badge ok">正常</span></div>
+    <div class="panel-title"><span><i class="ico ico-flame"></i>热管理</span><span id="hud-eng-state" class="badge ok">正常</span></div>
     <div class="row">
       <span class="small" style="width:2.6em">引擎</span>
       <div class="bar" id="eng-bar"><i id="eng-fill"></i><b id="eng-warn-mark"></b><b id="eng-derate-mark"></b></div>
@@ -62,7 +62,7 @@ const TEMPLATE = `
   </div>
 
   <div class="panel" id="panel-power">
-    <div class="panel-title"><span>电力与储备</span><span id="hud-power-state" class="small muted">—</span></div>
+    <div class="panel-title"><span><i class="ico ico-bolt"></i>电力与储备</span><span id="hud-power-state" class="small muted">—</span></div>
     <div class="row">
       <span class="small" style="width:2.6em">电池</span>
       <div class="bar bar-green" style="height:.56em"><i id="batt-fill"></i></div>
@@ -77,7 +77,7 @@ const TEMPLATE = `
 
 <div id="hud-bottom">
   <div id="hud-bl" class="panel">
-    <div class="panel-title"><span>配重与悬挂</span><span id="hud-mass" class="num small amber">0 kg</span></div>
+    <div class="panel-title"><span><i class="ico ico-weight"></i>配重与悬挂</span><span id="hud-mass" class="num small amber">0 kg</span></div>
     <div class="axle-row"><span class="axle-label">前轴</span><div class="bar thick bar-blue"><i id="front-fill"></i></div><span id="hud-front" class="axle-val num"></span></div>
     <div class="axle-row"><span class="axle-label">后轴</span><div class="bar thick bar-amber"><i id="rear-fill"></i></div><span id="hud-rear" class="axle-val num"></span></div>
     <div class="row between tiny" style="margin-top:.26em">
@@ -88,7 +88,7 @@ const TEMPLATE = `
   </div>
 
   <div id="hud-bc" class="panel">
-    <div class="panel-title"><span>操作台</span><span class="tiny muted">↑↓ 巡航 · 空格 刹车 · G 换挡 · 车上阀门/断路器/压舱桶可直接点击</span></div>
+    <div class="panel-title"><span><i class="ico ico-valve"></i>操作台</span><span class="tiny muted">↑↓ 巡航 · 空格 刹车 · G 换挡 · 车上阀门/断路器/压舱桶可直接点击</span></div>
     <div class="bc-row">
       <button class="btn" id="btn-valve-V_water" data-valve="V_water"><span class="kbd">1</span> 净水阀 <span class="state">开</span></button>
       <button class="btn" id="btn-valve-V_cab" data-valve="V_cab"><span class="kbd">2</span> 暖风阀 <span class="state">关</span></button>
@@ -116,8 +116,27 @@ const TEMPLATE = `
   </div>
 
   <div id="hud-br" class="panel">
-    <div class="panel-title"><span>船员与作业</span><span class="tiny muted">AI 按优先级自动抢修</span></div>
+    <div class="panel-title"><span><i class="ico ico-crew"></i>船员与作业</span><span class="tiny muted">AI 按优先级自动抢修</span></div>
     <div id="crew-list"></div>
+  </div>
+</div>
+
+<div id="start-screen">
+  <div class="start-card">
+    <div class="start-kicker">RV SURVIVAL · 2D CUTAWAY AUTOMATION</div>
+    <h1>RV 生存 <span>寒夜行车</span></h1>
+    <p class="start-lead">开着一辆会“闹脾气”的房车，穿过寒潮、颠簸和一场旧水管引发的连锁事故——把热、水、电、火与两位船员平安带到芦湾营地。</p>
+    <div class="start-grid">
+      <div class="start-item"><i class="ico ico-flame big"></i><b>调热</b><span>开 <em>V_cab</em> 暖驾驶室、用 <em>V_rad</em> 散热保引擎；引擎一到 <em>106°C</em> 就会降额限速。</span></div>
+      <div class="start-item"><i class="ico ico-valve big"></i><b>止损</b><span>爆管漏水先按 <em>K</em> 断闸或点 <em>1</em> 关净水阀；水淹到接线盒就会短路起火，火会蔓延！</span></div>
+      <div class="start-item"><i class="ico ico-star big"></i><b>拿三星</b><span>通关 ★ · 零起火 ★ · 引擎零降额 ★。驻车后抽水，看 190 kg 把车尾压下去。</span></div>
+    </div>
+    <div class="start-actions">
+      <button id="btn-start" class="btn big-cta" data-action="start"><span class="cta-arrow">▶</span> 出发！<span class="cta-sub">约 2.5 分钟一局</span></button>
+      <button id="btn-start-load" class="btn" data-action="load">读取存档</button>
+    </div>
+    <div class="start-foot" id="start-best">最佳纪录：暂无 —— 来拿第一枚三星吧！</div>
+    <div class="start-keys"><span class="kbd">↑</span><span class="kbd">↓</span> 巡航调速 · <span class="kbd">Space</span> 刹车 · <span class="kbd">G</span> 换挡 · <span class="kbd">1</span><span class="kbd">2</span><span class="kbd">3</span> 阀门 · <span class="kbd">K</span> 断路器 · <span class="kbd">J</span> 支腿 · <span class="kbd">F</span> 抽水 · <span class="kbd">P</span> 暂停 · <span class="kbd">H</span> 帮助 · 车上阀/断路器/压舱桶可直接点</div>
   </div>
 </div>
 
@@ -128,6 +147,10 @@ const TEMPLATE = `
   <div class="card" id="sum-card">
     <h2 id="sum-title">通关</h2>
     <div class="sub" id="sum-sub"></div>
+    <div class="stars-row">
+      <div class="big-stars" id="sum-stars"></div>
+      <div class="rank-box"><span class="rank-label">称号</span><b id="sum-rank">新手上路</b></div>
+    </div>
     <div class="stats" id="sum-stats"></div>
     <div class="actions">
       <button class="btn on" id="sum-pump" data-action="sumPump">抽水加满水箱</button>
@@ -135,6 +158,7 @@ const TEMPLATE = `
       <button class="btn off" data-action="sumRestart">重新开始</button>
     </div>
     <div class="note" id="sum-note"></div>
+    <div class="sum-best" id="sum-best"></div>
   </div>
 </div>
 
@@ -207,6 +231,7 @@ export class Hud {
   private lastTipText = '';
   private lastAlertKey = '';
   private lastAlertAt = -1e9;
+  private best: { stars: number; timeS: number } | null = null;
   private now: () => number;
 
   constructor(root: HTMLElement, cb: HudCallbacks, now: () => number = () => performance.now()) {
@@ -271,6 +296,19 @@ export class Hud {
 
   showHelp(show: boolean): void {
     this.el.help.classList.toggle('hidden', !show);
+  }
+
+  showStart(show: boolean): void {
+    this.el['start-screen'].classList.toggle('hidden', !show);
+  }
+
+  setBest(best: { stars: number; timeS: number } | null): void {
+    this.best = best;
+    const txt = best
+      ? `最佳纪录：${'★'.repeat(Math.max(0, Math.min(3, best.stars)))}${'☆'.repeat(Math.max(0, 3 - best.stars))} · 用时 ${fmtTime(best.timeS)}`
+      : '最佳纪录：暂无 —— 来拿第一枚三星吧！';
+    this.el['start-best'].textContent = txt;
+    if (this.el['sum-best']) this.el['sum-best'].textContent = best && best.stars > 0 ? txt : '';
   }
 
   /** Clear run-scoped transient UI (alerts, toast, summary cache) when restarting or loading a save. */
@@ -398,10 +436,10 @@ export class Hud {
           this.pushAlert('抵达芦湾营地！车辆正在自动刹停——停稳后按 J 展开支腿驻车', 'info');
           break;
         case 'pumpStarted':
-          this.pushAlert('开始抽水：净水箱 60 → 240 kg，注意后轴与质心变化', 'info');
+          this.pushAlert('开始抽水：车尾会越来越重——注意后轴载荷与质心变化', 'info');
           break;
         case 'pumpFinished':
-          this.pushAlert('净水箱已加满（+180 kg 压在车尾）：看配重条与后轴压缩变化', 'info');
+          this.pushAlert('净水箱已加满：水都压在车尾——看配重条与后轴压缩变化', 'info');
           break;
         case 'ballastMoved':
           this.pushAlert('压舱物已搬移：质心、前后轴载荷立刻重算', 'info');
@@ -471,9 +509,15 @@ export class Hud {
         return `<span class="obj-chip${o.done ? ' done' : ''}"><span class="mark">${o.done ? '✓' : '○'}</span>${o.label}${extra}</span>`;
       })
       .join('');
-    if (objHtml !== this.lastObjHtml) {
-      this.lastObjHtml = objHtml;
-      this.el['hud-objs'].innerHTML = objHtml;
+    const zeroFire = world.scenario.stats.firesStarted === 0;
+    const zeroDerate = world.flags.everDerated !== true;
+    const liveStars =
+      `<span class="obj-chip bonus${zeroFire ? ' done' : ' lost'}"><span class="mark">★</span>零起火</span>` +
+      `<span class="obj-chip bonus${zeroDerate ? ' done' : ' lost'}"><span class="mark">★</span>引擎零降额</span>`;
+    const objHtmlAll = objHtml + `<span class="obj-sep"></span>` + liveStars;
+    if (objHtmlAll !== this.lastObjHtml) {
+      this.lastObjHtml = objHtmlAll;
+      this.el['hud-objs'].innerHTML = objHtmlAll;
     }
     // tip
     const tip = world.scenario.activeTip;
@@ -637,7 +681,7 @@ export class Hud {
     // ---------------- summary modal
     const sum = world.scenario.summary;
     const showSum = !!sum && !ui.summaryDismissed;
-    const sumKey = showSum && sum ? JSON.stringify(sum) + '|' + (tank ? tank.kg.toFixed(1) : '') + '|' + (pumping ? '1' : '0') : '';
+    const sumKey = showSum && sum ? JSON.stringify(sum) + '|' + (tank ? tank.kg.toFixed(1) : '') + '|' + (pumping ? '1' : '0') + '|' + (this.best ? this.best.stars + ':' + this.best.timeS.toFixed(1) : '') : '';
     if (sumKey !== this.lastSummaryHtml) {
       this.lastSummaryHtml = sumKey;
       if (showSum && sum) this.renderSummary(sum, world, tank?.kg ?? 0, tank?.capacityKg ?? 0, pumping);
@@ -651,7 +695,12 @@ export class Hud {
     card.classList.toggle('failed', !ok);
     this.el['sum-title'].textContent = ok ? '抵达芦湾营地 · 通关！' : '旅途中断';
     this.el['sum-sub'].textContent = `${sum.reason} · 用时 ${fmtTime(sum.timeS)} · ${world.scenario.title}`;
+    const stars = Math.max(0, Math.min(3, sum.stars ?? 0));
+    this.el['sum-stars'].innerHTML = [0, 1, 2].map((i) => `<span class="st${i < stars ? ' on' : ''}">★</span>`).join('');
+    this.el['sum-rank'].textContent = sum.rank ?? '';
     const rows: [string, string, boolean?][] = [
+      ['零起火奖励', sum.zeroFire ? '★ 达成' : '☆ 未达成', sum.zeroFire],
+      ['引擎零降额', sum.zeroDerate ? '★ 达成' : '☆ 未达成', sum.zeroDerate],
       ['起火次数', `${sum.firesStarted} 次`],
       ['短路次数', `${sum.shortCircuits} 次`],
       ['断路器跳闸', `${sum.breakerTrips} 次`],

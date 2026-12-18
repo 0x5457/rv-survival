@@ -18,8 +18,7 @@ function stepCollect(host: ReturnType<typeof newHost>, n: number, timed: Timed[]
   }
   return timed;
 }
-const kindsDone = (timed: Timed[], kind: TaskKind) =>
-  timed.filter((x) => x.e.type === 'crewTaskDone' && x.e.kind === kind);
+const kindsDone = (timed: Timed[], kind: TaskKind) => timed.filter((x) => x.e.type === 'crewTaskDone' && x.e.kind === kind);
 
 const J_CELL = cellIdx(6, 0, 12);
 
@@ -28,7 +27,7 @@ describe('M4 crew AI & failure chain (no intervention)', () => {
     const host = newHost();
     const w = host.world;
     const timed: Timed[] = [];
-    stepCollect(host, 60 * 300, timed);
+    stepCollect(host, 60 * 140, timed);
     const idx = (type: DomainEvent['type'], nth = 0) => {
       let c = 0;
       for (let i = 0; i < timed.length; i++) if (timed[i].e.type === type) { if (c === nth) return i; c++; }
@@ -41,10 +40,10 @@ describe('M4 crew AI & failure chain (no intervention)', () => {
     expect(idx('fireStarted')).toBeGreaterThan(idx('shortCircuit'));
     expect(idx('breakerTripped')).toBeGreaterThan(idx('fireStarted'));
     expect(idx('breakerTripped')).toBeGreaterThan(idx('shortCircuit'));
-    // all within the bump section window (~t 235..260)
+    // occurs during the gravel bumps (~t 96..112 with the compressed timeline)
     const burst = timed[idx('pipeBurst')];
-    expect(burst.t).toBeGreaterThan(225);
-    expect(burst.t).toBeLessThan(270);
+    expect(burst.t).toBeGreaterThan(85);
+    expect(burst.t).toBeLessThan(130);
 
     // crew priority: first assignment after fireStarted is extinguishFire
     const fi = idx('fireStarted');
@@ -74,7 +73,6 @@ describe('M4 crew AI & failure chain (no intervention)', () => {
     expect(w.derived.lightsOn).toBe(true);
     for (const c of w.crew) if (c) expect(c.needs.health).toBeGreaterThan(0.9);
     expect(timed.some((x) => x.e.type === 'crewDown')).toBe(false);
-    // invariants hold
     expect(checkInvariants(w)).toEqual([]);
   }, 30000);
 });
@@ -86,8 +84,8 @@ describe('M4 player mitigations before the short circuit', () => {
     let maxJWater = 0;
     let acted = false;
     const events: DomainEvent[] = [];
-    runFor(host, 236); // drive to the bump section without recording
-    for (let i = 0; i < 60 * 20; i++) {
+    runFor(host, 96); // drive up to the bump section without recording
+    for (let i = 0; i < 60 * 30; i++) {
       const rep = host.step();
       for (const e of rep.events) {
         events.push(e);
@@ -117,8 +115,8 @@ describe('M4 player mitigations before the short circuit', () => {
     const w = host.world;
     let acted = false;
     const events: DomainEvent[] = [];
-    runFor(host, 236); // drive to the bump section without recording
-    for (let i = 0; i < 60 * 20; i++) {
+    runFor(host, 96); // drive to the bump section without recording
+    for (let i = 0; i < 60 * 30; i++) {
       const rep = host.step();
       for (const e of rep.events) {
         events.push(e);
@@ -144,15 +142,14 @@ describe('M4 player mitigations before the short circuit', () => {
   }, 15000);
 });
 
-describe('M5 good-player run: arrive → park → pump → summary', () => {
-  it('reaches 芦湾营地, auto-brakes, parks on jacks, fills water tank (trim shifts rearward), scenario succeeds', () => {
+describe('M5 full run: arrive → park → pump → stars & summary', () => {
+  it('good run (V_cab at cold onset): auto-brake, parks, 2★ (fire happened, engine never derated), pumps water and shifts weight rearward', () => {
     const host = newHost();
     const w = host.world;
     const timed: Timed[] = [];
-    // good player: open cabin heater valve when cold night starts
     let openedCab = false;
-    for (let i = 0; i < 60 * 420; i++) {
-      if (!openedCab && w.scenario.elapsedS >= 150) {
+    for (let i = 0; i < 60 * 220; i++) {
+      if (!openedCab && w.scenario.elapsedS >= 45) {
         openedCab = true;
         const cab = getValveByLabel(w, 'V_cab')!;
         host.enqueue({ type: 'toggleValve', valveKind: 'heat', edgeId: cab.edgeId });
@@ -165,6 +162,8 @@ describe('M5 good-player run: arrive → park → pump → summary', () => {
     expect(w.route.arrivedPoiId).toBe('poi');
     expect(Math.abs(w.vehicle.vx)).toBeLessThan(0.3); // auto-brake stopped the RV
     expect(timed.some((x) => x.e.type === 'engineDerated')).toBe(false);
+    expect(w.scenario.elapsedS).toBeLessThan(175); // compressed timeline: arrive well under 3 minutes
+    expect(w.scenario.elapsedS).toBeGreaterThan(120);
 
     // park
     cmd(host, { type: 'holdBrake', down: true });
@@ -173,15 +172,19 @@ describe('M5 good-player run: arrive → park → pump → summary', () => {
     expect(tPark).toBeGreaterThan(0);
     expect(w.vehicle.jacks.locked).toBe(true);
     expect(w.scenario.state).toBe('success');
-    const ended = timed.find((x) => x.e.type === 'scenarioEnded');
-    // (scenarioEnded was emitted in the runUntil call above; check via world.summary)
-    expect(w.scenario.summary?.result).toBe('success');
+    const sum = w.scenario.summary!;
+    expect(sum.result).toBe('success');
+    expect(sum.firesStarted).toBeGreaterThanOrEqual(1);
+    expect(sum.crewTasksDone).toBeGreaterThan(3);
+    // star rating: base 1 + zero-fire? (fire occurred → no) + zero-derate? (yes) = 2
+    expect(sum.zeroFire).toBe(false);
+    expect(sum.zeroDerate).toBe(true);
+    expect(sum.stars).toBe(2);
+    expect(sum.rank).toBe('老司机');
     expect(w.scenario.objectives.arrive.done).toBe(true);
     expect(w.scenario.objectives.park.done).toBe(true);
-    expect(w.scenario.summary!.firesStarted).toBeGreaterThanOrEqual(1);
-    expect(w.scenario.summary!.crewTasksDone).toBeGreaterThan(3);
 
-    // pump water: +180 kg rear load → rear axle load grows, COM shifts rearward
+    // pump water: +190 kg rear load → rear axle load grows, COM shifts rearward
     runFor(host, 0.5);
     const trimBefore = getTrim(w);
     const waterBefore = getResources(w).waterKg;
@@ -193,13 +196,43 @@ describe('M5 good-player run: arrive → park → pump → summary', () => {
     const trimAfter = getTrim(w);
     expect(getResources(w).waterKg).toBeCloseTo(240, 1);
     expect(w.scenario.objectives.refill.done).toBe(true);
-    expect(trimAfter.rearLoadN - trimBefore.rearLoadN).toBeGreaterThan(800); // ~180 kg added at rear
+    expect(trimAfter.rearLoadN - trimBefore.rearLoadN).toBeGreaterThan(800);
     expect(trimAfter.comX).toBeLessThan(trimBefore.comX - 0.1);
     expect(trimAfter.rearCompM).toBeGreaterThan(trimBefore.rearCompM + 0.015);
     expect(checkInvariants(w)).toEqual([]);
-
-    // after pumping, water inventory conserved from tank fill event perspective
     expect(waterInventoryKg(w)).toBeGreaterThan(240);
-    void ended;
+  }, 40000);
+
+  it('proactive run (V_cab at cold onset + close V_water the instant the pipe bursts) earns 3★ 公路之王', () => {
+    const host = newHost();
+    const w = host.world;
+    let openedCab = false;
+    let closedValve = false;
+    for (let i = 0; i < 60 * 220; i++) {
+      if (!openedCab && w.scenario.elapsedS >= 45) {
+        openedCab = true;
+        host.enqueue({ type: 'toggleValve', valveKind: 'heat', edgeId: getValveByLabel(w, 'V_cab')!.edgeId });
+      }
+      const rep = host.step();
+      for (const e of rep.events) {
+        if (!closedValve && e.type === 'pipeBurst') {
+          closedValve = true;
+          host.enqueue({ type: 'toggleValve', valveKind: 'pipe', edgeId: getValveByLabel(w, 'V_water')!.edgeId });
+        }
+      }
+      if (w.route.arrivedPoiId && Math.abs(w.vehicle.vx) < 0.25) break;
+    }
+    expect(w.route.arrivedPoiId).toBe('poi');
+    cmd(host, { type: 'holdBrake', down: true });
+    cmd(host, { type: 'setJackTarget', deployed: true });
+    runUntil(host, (ww) => ww.vehicle.mode === 'parked', 5);
+    expect(w.scenario.state).toBe('success');
+    const sum = w.scenario.summary!;
+    expect(sum.stars).toBe(3);
+    expect(sum.rank).toBe('公路之王');
+    expect(sum.zeroFire).toBe(true);
+    expect(sum.zeroDerate).toBe(true);
+    expect(sum.firesStarted).toBe(0);
+    expect(checkInvariants(w)).toEqual([]);
   }, 40000);
 });

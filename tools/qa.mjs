@@ -59,9 +59,15 @@ const clickSel = async (sel) => {
   await settle(160);
 };
 
-// ---------------- 1) real-time boot
-await settle(1400);
+// ---------------- 1) start overlay → real-time boot
+await settle(600);
 let s = await snap();
+const startShown = await ev(() => !document.getElementById('start-screen').classList.contains('hidden'));
+ok('start overlay is shown and sim is paused on boot', startShown && s.tick === 0 && s.t === 0 && s.pausedState.started === false, `tick=${s.tick} start=${startShown}`);
+await clickSel('#btn-start');
+ok('start button hides overlay & marks run started', await ev(() => document.getElementById('start-screen').classList.contains('hidden') && window.__rv.getState().started === true));
+await settle(1400);
+s = await snap();
 ok('real-time loop advances ticks', s.tick > 40 && s.t > 0.6, `tick=${s.tick} t=${s.t}`);
 ok('cruise accelerates from rest', s.kmh > 8, `kmh=${s.kmh}`);
 ok('page has no console/page errors', errors.length === 0, errors.join('; '));
@@ -127,18 +133,18 @@ ok('Esc closes help overlay', s.helpShown === false);
 // ---------------- 3) fast-forward through the night with V_cab open (already opened via key)
 await ev(() => window.__rv.setPaused(true));
 await settle(180);
-await advance(150);
-await advance(90); // ~240 s: approaching bump end
+let tFF = (await snap()).t;
+await advance(Math.max(0, 100 - tFF)); // compressed timeline: gravel bumps ~103–108 s
 s = await snap();
-ok('fast-forward reached the bumps (x>2100)', s.x > 2100, `x=${s.x} t=${s.t}`);
-await advance(3.0); // burst ~241.1
-s = await snap();
-ok('old joint burst recorded during bumps', s.stats.pipeBursts >= 1, `bursts=${s.stats.pipeBursts} t=${s.t}`);
-await advance(6.5); // ~249.5: short -> fire -> tripped -> AI extinguished & shutting valve
+ok('fast-forward approaching the bumpy gravel section', s.x > 760 && s.x < 990, `x=${s.x} t=${s.t}`);
+let burstGuard = 0;
+do { await advance(0.5); s = await snap(); burstGuard++; } while (s.stats.pipeBursts < 1 && burstGuard < 30);
+ok('old joint burst recorded during bumps', s.stats.pipeBursts >= 1, `bursts=${s.stats.pipeBursts} t=${s.t} x=${s.x}`);
+await advance(3.6); // short → fire → breaker trip → AI extinguishing
 s = await snap();
 ok('chain occurred: short/fire/trip recorded', s.stats.shortCircuits >= 1 && s.stats.firesStarted >= 1 && s.stats.breakerTrips >= 1, JSON.stringify(s.stats));
 await shot('qa-1-crisis');
-await advance(14); // ~263.5: recovered by crew
+await advance(17); // crew extinguishes, shuts valve, patches, dries, resets breaker
 s = await snap();
 ok('crew AI recovered: breaker reset & joint patched', s.breaker.closed === true && s.breaker.tripped === false && s.jointInt >= 0.8 && s.fires === 0, `int=${s.jointInt} breaker=${JSON.stringify(s.breaker)} fires=${s.fires}`);
 ok('engine never derated with V_cab open + radiator', s.derated === false, `derated=${s.derated}`);
@@ -167,8 +173,8 @@ if (hitRad) {
 }
 
 // ---------------- 5) drive to POI: auto-brake → park → summary card
-await advance(95); // ~358 s
-s = await snap();
+let arriveGuard = 0;
+do { await advance(3); s = await snap(); arriveGuard++; } while (!(s.arrived && Math.abs(s.vx) < 0.35) && arriveGuard < 40);
 ok('arrived at POI & auto-braked to a stop', s.arrived === true && Math.abs(s.vx) < 0.35, `x=${s.x} vx=${s.vx} t=${s.t}`);
 await page.keyboard.press('KeyJ'); await settle(200);
 await advance(3.2);
@@ -178,6 +184,13 @@ ok('parking at POI ends scenario with success', s.scenario === 'success');
 ok('summary card is shown automatically', s.summaryShown === true);
 const summaryText = await ev(() => document.getElementById('sum-card').innerText.replace(/\s+/g, ' ').slice(0, 300));
 console.log('  summary:', summaryText);
+const sumInfo = await ev(() => ({
+  starsOn: document.querySelectorAll('#sum-stars .st.on').length,
+  rank: document.getElementById('sum-rank').textContent,
+  best: (() => { try { return JSON.parse(localStorage.getItem('rv.best.v1') ?? 'null'); } catch { return null; } })(),
+}));
+ok('summary shows 2★ 老司机 (fire occurred, engine never derated)', sumInfo.starsOn === 2 && sumInfo.rank === '老司机', JSON.stringify(sumInfo));
+ok('best record saved to localStorage', !!sumInfo.best && sumInfo.best.stars === 2, JSON.stringify(sumInfo.best));
 await shot('qa-3-summary');
 
 // ---------------- 6) pump from summary card (weight shift demo)
