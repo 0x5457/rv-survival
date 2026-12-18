@@ -1066,7 +1066,7 @@ body {
   padding: 0.46em 0.78em;
 }
 #hud-tip::before {
-  content: '提示';
+  content: attr(data-label);
   background: linear-gradient(180deg, #ffe08a, #e0a03c);
   color: #2a1420;
   box-shadow: 0 calc(1.5 * var(--u, 1px)) 0 #7a4c1a;
@@ -1331,3 +1331,36 @@ body {
 #help h2 { color: #ffe08a; text-shadow: 0 2px 0 #3a1a26; }
 #help h3 { color: #8fe0ec; }
 #help ul { color: #e9dcc6; }
+
+/* hazard tip + extinguisher button + translucent start screen over the live scene */
+#hud-tip.urgent {
+  background: linear-gradient(180deg, #5a2436 0%, #3a182a 100%);
+  box-shadow: 0 0 0 calc(2 * var(--u, 1px)) #0b0816, 0 0 0 calc(3 * var(--u, 1px)) #ff9a6a, 0 calc(4 * var(--u, 1px)) 0 rgba(0, 0, 0, 0.4);
+  color: #fff1e4;
+  animation: tipPulse 0.7s steps(2, end) infinite;
+}
+#hud-tip.urgent::before {
+  background: linear-gradient(180deg, #ffe08a, #ff7a4a);
+  color: #3a1220;
+}
+#hud-tip.urgent::after {
+  content: '';
+  position: absolute;
+  inset: calc(-2 * var(--u, 1px));
+  pointer-events: none;
+}
+@keyframes tipPulse {
+  0%, 100% { filter: brightness(1); }
+  50% { filter: brightness(1.12); }
+}
+#start-screen {
+  background:
+    radial-gradient(circle at 50% 20%, rgba(10, 8, 28, 0.30) 0%, rgba(10, 8, 28, 0.48) 55%, rgba(8, 6, 22, 0.72) 100%),
+    linear-gradient(180deg, rgba(8, 6, 22, 0.10) 0%, rgba(8, 6, 22, 0.28) 40%, rgba(8, 6, 22, 0.55) 100%);
+}
+.start-card {
+  backdrop-filter: none;
+  box-shadow: 0 0 0 calc(2 * var(--u, 1px)) #d4a45c, 0 0 0 calc(4 * var(--u, 1px)) #0d0a1a, 0 calc(12 * var(--u, 1px)) 0 rgba(0, 0, 0, 0.55), 0 0 calc(60 * var(--u, 1px)) rgba(0, 0, 0, 0.55), inset 0 0 calc(40 * var(--u, 1px)) rgba(90, 60, 160, 0.25);
+}
+
+#start-screen .start-keys { font-size: 0.64em; }

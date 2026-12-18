@@ -40,6 +40,7 @@ const snap = () => ev(() => {
     cabOpen: cab.valve.open, radOpen: rad.valve.open, waterOpen: wv.open,
     breaker: { closed: br.closed, tripped: br.tripped }, arrived: !!w.route.arrivedPoiId,
     fires: Object.keys(w.hazards.fires).length, derated: w.vehicle.engine.derated, leaks: w.pipes.edges.some((e) => e && e.leakRateKgPerS > 0),
+    sprayCd: typeof w.flags.fireSprayCooldownS === 'number' ? +w.flags.fireSprayCooldownS.toFixed(2) : 0,
     jointInt: +w.pipes.edges[6].integrity.toFixed(2), items: w.items.filter(Boolean).map((it) => it.cell),
     stats: w.scenario.stats, alerts: [...document.querySelectorAll('#hud-alerts .alert')].map((a) => a.textContent),
     toast: document.getElementById('toast').textContent, selected: window.__rv.getState().selectedItemId,
@@ -144,6 +145,9 @@ await advance(3.6); // short → fire → breaker trip → AI extinguishing
 s = await snap();
 ok('chain occurred: short/fire/trip recorded', s.stats.shortCircuits >= 1 && s.stats.firesStarted >= 1 && s.stats.breakerTrips >= 1, JSON.stringify(s.stats));
 await shot('qa-1-crisis');
+await page.keyboard.press('KeyQ'); await settle(200);
+s = await snap();
+ok('Q sprays the extinguisher (cooldown starts, alert shown)', s.sprayCd > 0 && s.alerts.some((a) => a.includes('灭火器')), `cd=${s.sprayCd} alerts=${s.alerts.slice(-1)}`);
 await advance(17); // crew extinguishes, shuts valve, patches, dries, resets breaker
 s = await snap();
 ok('crew AI recovered: breaker reset & joint patched', s.breaker.closed === true && s.breaker.tripped === false && s.jointInt >= 0.8 && s.fires === 0, `int=${s.jointInt} breaker=${JSON.stringify(s.breaker)} fires=${s.fires}`);

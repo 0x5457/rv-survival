@@ -155,6 +155,30 @@ export function applyCommand(world: WorldState, cmd: Command, ctx: SimContext): 
       ack(ctx, cmd);
       return true;
     }
+    case 'sprayFire': {
+      const cd = typeof world.flags.fireSprayCooldownS === 'number' ? world.flags.fireSprayCooldownS : 0;
+      if (cd > 0) { reject(ctx, cmd, `灭火器冷却中（${cd.toFixed(1)}s）`); return false; }
+      const fires = world.hazards.fires;
+      let cell = cmd.cell;
+      if (cell === undefined || !fires[String(cell)]) {
+        let best = -1; let bestI = -1;
+        for (const k of Object.keys(fires)) {
+          const f = fires[k];
+          if (f && f.intensity > bestI) { bestI = f.intensity; best = Number(k); }
+        }
+        cell = best;
+      }
+      const fc = fires[String(cell)];
+      if (cell < 0 || !fc) { reject(ctx, cmd, '没有可扑灭的明火'); return false; }
+      fc.intensity = Math.max(0, fc.intensity - T.fireSprayCut);
+      world.flags.fireSprayCooldownS = T.fireSprayCooldownS;
+      ctx.emit({ type: 'fireSprayed', cell, hit: true, cooldownS: T.fireSprayCooldownS });
+      if (fc.intensity <= 0.02) {
+        delete fires[String(cell)];
+        ctx.emit({ type: 'fireOut', cell });
+      }
+      return true;
+    }
     case 'startPump': {
       if (veh.mode !== 'parked' || !world.route.arrivedPoiId) { reject(ctx, cmd, '需要在芦湾营地驻车后才能抽水'); return false; }
       const tank = world.machines.find((m) => m && m.kind === 'waterTank' && m.tank)?.tank;

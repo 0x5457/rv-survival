@@ -4,7 +4,7 @@ import { DT, MAX_CATCHUP_STEPS } from '../core/constants';
 import { createWorld } from '../core/init';
 import { SimHost } from '../core/sim';
 import { saveToString, worldFromString } from '../core/save/save';
-import { getValveByLabel, getBreaker, findMachineByKind } from '../core/selectors';
+import { getValveByLabel, getBreaker, findMachineByKind, getFires } from '../core/selectors';
 import type { DomainEvent, WorldState, Command } from '../core/types';
 import { Renderer } from '../render/renderer';
 import { Hud } from '../ui/hud';
@@ -170,6 +170,9 @@ function handleEvents(events: DomainEvent[], world: WorldState): void {
       case 'fireStarted':
         sfx.alarm();
         break;
+      case 'fireSprayed':
+        sfx.spray();
+        break;
       case 'engineDerated':
         if (e.on) sfx.alarm();
         break;
@@ -232,6 +235,20 @@ function doAction(action: string, payload?: string): void {
     case 'start':
       startGame();
       break;
+    case 'spray': {
+      const cd = typeof w.flags.fireSprayCooldownS === 'number' ? w.flags.fireSprayCooldownS : 0;
+      if (cd > 0.001) {
+        hud.showToast(`灭火器冷却中（${cd.toFixed(1)}s）`);
+        sfx.deny();
+        break;
+      }
+      const fires = getFires(w);
+      if (fires.length === 0) break;
+      let best = fires[0];
+      for (const f of fires) if (f.intensity > best.intensity) best = f;
+      enqueue({ type: 'sprayFire', cell: best.cell });
+      break;
+    }
     case 'valve':
       toggleValveByLabel(payload ?? '');
       break;
@@ -378,6 +395,9 @@ window.addEventListener('keydown', (ev) => {
     case 'KeyK':
       if (!ev.repeat) doAction('breaker');
       return;
+    case 'KeyQ':
+      if (!ev.repeat) doAction('spray');
+      return;
     case 'KeyF':
       if (!ev.repeat) doAction('pump');
       return;
@@ -435,6 +455,19 @@ canvas.addEventListener('click', (ev) => {
   sfx.unlock();
   const p = bufferCoords(ev);
   const w = host.world;
+  // clicking a burning cell sprays the extinguisher before any machine/valve hit
+  const clickCell = renderer.bufferToCell(p.x, p.y);
+  const fireHere = getFires(w).find((f) => f.cell === clickCell);
+  if (fireHere) {
+    const cd = typeof w.flags.fireSprayCooldownS === 'number' ? w.flags.fireSprayCooldownS : 0;
+    if (cd > 0.001) {
+      hud.showToast(`灭火器冷却中（${cd.toFixed(1)}s）`);
+      sfx.deny();
+    } else {
+      enqueue({ type: 'sprayFire', cell: fireHere.cell });
+    }
+    return;
+  }
   const hit = renderer.hitTest(p.x, p.y);
   if (hit) {
     if (hit.kind === 'valve') {

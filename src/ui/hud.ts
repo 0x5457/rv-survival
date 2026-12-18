@@ -2,7 +2,7 @@
 import type { DomainEvent, WorldState, ScenarioSummary } from '../core/types';
 import {
   getValves, getValveByLabel, getBreaker, getTemps, getTrim, getPowerSummary, getResources, getCrewViews,
-  getPipeSummary, clockLabel, findMachineByKind,
+  getPipeSummary, clockLabel, findMachineByKind, getFires,
 } from '../core/selectors';
 
 export interface HudUiState {
@@ -42,7 +42,7 @@ const TEMPLATE = `
 
 <div id="hud-tc">
   <div id="hud-objs"></div>
-  <div id="hud-tip" class="hidden"></div>
+  <div id="hud-tip" class="hidden" data-label="提示"></div>
   <div id="hud-alerts"></div>
 </div>
 
@@ -97,6 +97,7 @@ const TEMPLATE = `
     </div>
     <div class="bc-row">
       <button class="btn" id="btn-jack" data-action="jack"><span class="kbd">J</span> <span id="jack-label">展开支腿</span></button>
+      <button class="btn" id="btn-spray" data-action="spray"><span class="kbd">Q</span> <span id="spray-label">灭火器</span></button>
       <button class="btn" id="btn-pump" data-action="pump"><span class="kbd">F</span> <span id="pump-label">到营地后抽水</span></button>
       <button class="btn" data-action="summary"><span class="kbd">Tab</span> 结算卡</button>
       <button class="btn" data-action="help"><span class="kbd">H</span> 帮助</button>
@@ -128,7 +129,7 @@ const TEMPLATE = `
     <p class="start-lead">开着一辆会“闹脾气”的房车，穿过寒潮、颠簸和一场旧水管引发的连锁事故——把热、水、电、火与两位船员平安带到芦湾营地。</p>
     <div class="start-grid">
       <div class="start-item"><i class="ico ico-flame big"></i><b>调热</b><span>开 <em>V_cab</em> 暖驾驶室、用 <em>V_rad</em> 散热保引擎；引擎一到 <em>106°C</em> 就会降额限速。</span></div>
-      <div class="start-item"><i class="ico ico-valve big"></i><b>止损</b><span>爆管漏水先按 <em>K</em> 断闸或点 <em>1</em> 关净水阀；水淹到接线盒就会短路起火，火会蔓延！</span></div>
+      <div class="start-item"><i class="ico ico-valve big"></i><b>止损</b><span>爆管漏水先按 <em>K</em> 断闸或点 <em>1</em> 关净水阀；起火后<em>点击火苗</em>或按 <em>Q</em> 喷灭火器，别让火蔓延！</span></div>
       <div class="start-item"><i class="ico ico-star big"></i><b>拿三星</b><span>通关 ★ · 零起火 ★ · 引擎零降额 ★。驻车后抽水，看 190 kg 把车尾压下去。</span></div>
     </div>
     <div class="start-actions">
@@ -136,7 +137,7 @@ const TEMPLATE = `
       <button id="btn-start-load" class="btn" data-action="load">读取存档</button>
     </div>
     <div class="start-foot" id="start-best">最佳纪录：暂无 —— 来拿第一枚三星吧！</div>
-    <div class="start-keys"><span class="kbd">↑</span><span class="kbd">↓</span> 巡航调速 · <span class="kbd">Space</span> 刹车 · <span class="kbd">G</span> 换挡 · <span class="kbd">1</span><span class="kbd">2</span><span class="kbd">3</span> 阀门 · <span class="kbd">K</span> 断路器 · <span class="kbd">J</span> 支腿 · <span class="kbd">F</span> 抽水 · <span class="kbd">P</span> 暂停 · <span class="kbd">H</span> 帮助 · 车上阀/断路器/压舱桶可直接点</div>
+    <div class="start-keys"><span class="kbd">↑</span><span class="kbd">↓</span> 巡航调速 · <span class="kbd">Space</span> 刹车 · <span class="kbd">G</span> 换挡 · <span class="kbd">1</span><span class="kbd">2</span><span class="kbd">3</span> 阀门 · <span class="kbd">K</span> 断路器 · <span class="kbd">Q</span> 灭火器 · <span class="kbd">J</span> 支腿 · <span class="kbd">F</span> 抽水 · <span class="kbd">P</span> 暂停 · <span class="kbd">H</span> 帮助 · 车上阀/断路器/压舱桶可直接点</div>
   </div>
 </div>
 
@@ -187,7 +188,7 @@ const TEMPLATE = `
           <li>旧接头 <span class="num">integrity 0.30</span> 经颠簸冲击会裂 → 漏水喷入车厢地板</li>
           <li>积水沿地板流到低位接线盒（≥ 2 L）且生活回路带电 → <b>短路</b>：电池急放、发热、引燃</li>
           <li>先断 <b>主断路器 K</b>（<span class="kbd">K</span>）或先关 <b>净水阀 V_water</b>（<span class="kbd">1</span>）都能掐断链条</li>
-          <li>没来得及也没关系：船员 AI 会按 灭火 → 关阀 → 补管 → 擦干地板 → 复位断路器 的顺序收场（更慢、损失更大）</li>
+          <li><b>灭火器</b>：起火后点击火苗或按 <b>Q</b> 直接喷灭（1.6 s 冷却，2 喷灭一处火）；船员 AI 也会按 灭火 → 关阀 → 补管 → 擦干地板 → 复位断路器 的顺序抢修（更慢、损失更大）</li>
         </ul>
         <h3>其他</h3>
         <ul>
@@ -384,7 +385,10 @@ export class Hud {
           this.pushAlert('短路！电池急放、接线盒过热……', 'danger');
           break;
         case 'fireStarted':
-          this.pushAlert(`起火！@格${e.cell} 正在燃烧（船员已按紧急优先级行动）`, 'danger');
+          this.pushAlert(`起火！@格${e.cell} 点击火苗或按 Q 喷灭火器（船员也在抢修）`, 'danger');
+          break;
+        case 'fireSprayed':
+          this.pushAlert('灭火器喷出！火势减弱', 'info');
           break;
         case 'fireOut':
           this.pushAlert('明火已扑灭', 'info');
@@ -519,15 +523,29 @@ export class Hud {
       this.lastObjHtml = objHtmlAll;
       this.el['hud-objs'].innerHTML = objHtmlAll;
     }
-    // tip
+    // tip (hazard override with urgent styling)
     const tip = world.scenario.activeTip;
-    const tipText = tip ? tip.text : '';
-    if (tipText !== this.lastTipText) {
-      this.lastTipText = tipText;
+    const firesNow = getFires(world);
+    const leakingNow = world.pipes.edges.some((e) => e && e.leakRateKgPerS > 0.001);
+    let tipText = tip ? tip.text : '';
+    let tipUrgent = false;
+    let tipLabel = '提示';
+    if (firesNow.length > 0) {
+      tipText = '起火！点击火苗或按 Q 喷灭火器（有冷却，2 喷灭一处）；按 K 断闸可切断电源——别让火蔓延！';
+      tipUrgent = true; tipLabel = '火警';
+    } else if (leakingNow && getValveByLabel(world, 'V_water')?.open) {
+      tipText = '爆管漏水！按 1 关闭 V_water 或按 K 断闸切断生活回路；水淹到接线盒就会短路起火，也可以点击火苗用灭火器。';
+      tipUrgent = true; tipLabel = '紧急';
+    }
+    const tipKey = `${tipUrgent ? 1 : 0}|${tipLabel}|${tipText}`;
+    if (tipKey !== this.lastTipText) {
+      this.lastTipText = tipKey;
       const el = this.el['hud-tip'];
       if (tipText) {
         el.textContent = tipText;
         el.classList.remove('hidden');
+        el.classList.toggle('urgent', tipUrgent);
+        el.dataset.label = tipLabel;
       } else {
         el.classList.add('hidden');
       }
@@ -640,6 +658,15 @@ export class Hud {
     else pumpLabel = '到营地后抽水';
     this.setClass('btn-pump', `btn ${canPump && !pumping ? 'active' : ''}`);
     this.set('pump-label', pumpLabel);
+    // extinguisher button
+    {
+      const firesBtn = getFires(world);
+      const cd = typeof world.flags.fireSprayCooldownS === 'number' ? world.flags.fireSprayCooldownS : 0;
+      const canSpray = firesBtn.length > 0 && cd <= 0.001;
+      this.setDisabled('btn-spray', !canSpray);
+      this.setClass('btn-spray', `btn ${canSpray ? 'danger' : cd > 0.001 && firesBtn.length > 0 ? 'off' : ''}`);
+      this.set('spray-label', cd > 0.001 && firesBtn.length > 0 ? `冷却 ${cd.toFixed(1)}s` : firesBtn.length > 0 ? '灭火喷雾!' : '灭火器');
+    }
     // time buttons
     this.setClass('btn-t1', `btn ${!ui.paused && ui.timeScale === 1 ? 'active' : ''}`);
     this.setClass('btn-t2', `btn ${!ui.paused && ui.timeScale === 2 ? 'active' : ''}`);

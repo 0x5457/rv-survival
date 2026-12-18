@@ -41,6 +41,9 @@ export function stepHazards(world: WorldState, ctx: SimContext): void {
   const fires = hz.fires;
   const w = world.grid.w;
   const h = world.grid.h;
+  if (typeof world.flags.fireSprayCooldownS === 'number' && world.flags.fireSprayCooldownS > 0) {
+    world.flags.fireSprayCooldownS = Math.max(0, world.flags.fireSprayCooldownS - dt);
+  }
 
   // 1) ignition from persistent short-circuit faults
   for (const f of world.power.faults) {

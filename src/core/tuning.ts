@@ -110,6 +110,9 @@ export const T = {
   fireIntensityGrow: 0.025,
   fireHeatW: 5200,
   fireExtinguishRate: 0.24,
+  // player hand-held extinguisher (click a burning cell / Q): burst cut + refill cooldown
+  fireSprayCooldownS: 1.6,
+  fireSprayCut: 0.55,
   fireDamageRate: 0.012,
 
   // ---------------- crew

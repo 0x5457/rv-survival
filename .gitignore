@@ -3,3 +3,7 @@ dist
 .vite
 *.log
 shots/*.png
+
+# local skill installs / pixelcore bake workspace (sources kept in tools/art)
+.agents/
+pixel_art/

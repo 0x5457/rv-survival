@@ -8,9 +8,10 @@ import type { WorldState, MachineInstance, DomainEvent, TaskKind } from '../core
 import { getValves, getValveByLabel, getBreaker, getTemps, getFires, findMachineByKind, sampleRoad } from '../core/selectors';
 import {
   PAL, px, polyPx, circlePx, ringPx, ellipsePx, linePx, pipePx, textPx, glow, rgb, mixHex, clamp01,
-  buildCabinBackground, buildShellSprite, type Ctx, type RGB,
+  type Ctx, type RGB,
 } from './art';
-import { drawMachine, drawCrewSprite, drawDrum } from './actors';
+import { drawMachine, drawCrewSprite, drawCrewSheet, drawDrum } from './actors';
+import { loadPlates, ready, type Plates } from './assets';
 
 const VIEW_OX = 320;
 const VIEW_OY = 170;
@@ -126,8 +127,8 @@ export class Renderer {
   private tooltip: { x: number; y: number; title: string; sub: string } | null = null;
   private cur: Pose = { vx: 0, vy: 0, theta: 0, cosT: 1, sinT: 0, camX: 0, camY: 0, vScreenX: VIEW_OX, vScreenY: VIEW_OY };
   private alpha = 1;
-  private cabinBg: HTMLCanvasElement | null = null;
-  private shellBg: HTMLCanvasElement | null = null;
+  private plates: Plates = loadPlates();
+  private birdRng = 0x1f3a5c;
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
@@ -329,6 +330,14 @@ export class Renderer {
           this.shake = Math.max(this.shake, 2);
           this.float(this.cellToI(e.cell).ix, this.cellToI(e.cell).iy - 22, '起火!', '#ffb45e', 11);
           break;
+        case 'fireSprayed': {
+          const c = this.cellToI(e.cell);
+          this.burst(e.cell, 'mist', 12, 64, 0.5, 'rgba(232,246,255,0.92)', 3, -12, 12);
+          this.burst(e.cell, 'steam', 8, 30, 0.7, '#eaf2ff', 2, -26, 18);
+          this.burst(e.cell, 'drop', 8, 70, 0.45, '#cfeaff', 1, 240, 16);
+          this.float(c.ix, c.iy - 14, '噗嗤!', '#d6f2ff', 9);
+          break;
+        }
         case 'fireOut':
           this.burst(e.cell, 'steam', 8, 22, 1.1, '#dfe6f0', 2, -24, 18);
           break;
@@ -409,8 +418,6 @@ export class Renderer {
 
     const t = world.tick / 60;
     this.hitRegions = [];
-    if (!this.cabinBg) this.cabinBg = buildCabinBackground();
-    if (!this.shellBg) this.shellBg = buildShellSprite();
 
     if (opts.dtSim > 0) this.updateFx(world, opts.dtSim);
     if (this.shake > 0) this.shake = Math.max(0, this.shake - opts.dtReal * 1.2 - opts.dtSim * 13);
@@ -433,10 +440,8 @@ export class Renderer {
     ctx.save();
     ctx.translate(shX, shY);
 
-    this.drawSky(ctx, world, cold, t);
-    this.drawClouds(ctx, world, cold, t);
-    this.drawBackdrop(ctx, world, cold, t);
-    this.drawRoad(ctx, world, cold, t);
+    this.drawEnvPlate(ctx, world, cold, t);
+    this.drawTerrain(ctx, world, cold, t);
 
     // ground shadow under RV
     const roadYHere = sampleRoad(world, vx).y;
@@ -448,7 +453,7 @@ export class Renderer {
     ctx.save();
     ctx.translate(this.cur.vScreenX, this.cur.vScreenY);
     ctx.rotate(-thetaSnap);
-    ctx.drawImage(this.shellBg, -SHELL_DX, -SHELL_DY);
+    if (ready(this.plates.rv)) ctx.drawImage(this.plates.rv, -320, -170);
     this.drawShellDynamic(ctx, world, cold, t);
     ctx.save();
     ctx.translate(-192, -64);
@@ -459,8 +464,9 @@ export class Renderer {
     ctx.restore();
     ctx.restore();
 
-    // running gear (screen space, attached to ground)
+    // running gear (screen space, attached to ground) + near foreground strip
     this.drawRunningGear(ctx, world, cold, t);
+    this.drawForeground(ctx, world, cold, t);
 
     ctx.restore(); // shake
 
@@ -568,6 +574,382 @@ export class Renderer {
   }
 
   // ------------------------------------------------------------------ sky, clouds, backdrop, road
+  private hash01(n: number): number {
+    let x = Math.imul((n | 0) ^ 0x9e3779b9, 0x85ebca6b);
+    x ^= x >>> 13;
+    x = Math.imul(x, 0xc2b2ae35);
+    x ^= x >>> 16;
+    return (x >>> 0) / 4294967296;
+  }
+
+  // ------------------------------------------------------------------ painted pixelcore plates: environment
+  private drawEnvPlate(ctx: Ctx, world: WorldState, cold: number, t: number): void {
+    void world;
+    const p = this.plates;
+    if (ready(p.envDusk)) ctx.drawImage(p.envDusk, 4 - 4, 0);
+    else { ctx.fillStyle = '#241f5e'; ctx.fillRect(0, 4, VIEW_W, VIEW_H); ctx.fillStyle = '#4c2b58'; ctx.fillRect(0, 150, VIEW_W, VIEW_H - 150); }
+    if (cold > 0.01 && ready(p.envNight)) {
+      ctx.globalAlpha = clamp01(cold);
+      ctx.drawImage(p.envNight, 0, 0);
+      ctx.globalAlpha = 1;
+    }
+    // twinkling extra stars at night
+    if (cold > 0.12) {
+      for (let i = 0; i < 36; i++) {
+        const sx = 4 + Math.floor(this.hash01(i * 37 + 5) * 632);
+        const sy = 2 + Math.floor(this.hash01(i * 53 + 11) * 154);
+        if (sx > 30 && sx < 100 && sy > 60 && sy < 130) continue;
+        const tw = Math.max(0, Math.sin(t * (0.8 + this.hash01(i * 7) * 1.7) + i * 1.9));
+        const a = clamp01(cold) * (0.22 + 0.78 * tw);
+        if (a < 0.12) continue;
+        const col = i % 5 === 0 ? `rgba(255,236,196,${a.toFixed(2)})` : `rgba(214,228,255,${a.toFixed(2)})`;
+        px(ctx, sx, sy, 1, 1, col);
+        if (i % 11 === 0 && tw > 0.62) {
+          const a2 = a * 0.5;
+          px(ctx, sx - 1, sy, 1, 1, `rgba(214,228,255,${a2.toFixed(2)})`);
+          px(ctx, sx + 1, sy, 1, 1, `rgba(214,228,255,${a2.toFixed(2)})`);
+          px(ctx, sx, sy - 1, 1, 1, `rgba(214,228,255,${a2.toFixed(2)})`);
+        }
+      }
+      const cyc = t % 11;
+      if (cyc < 0.55) {
+        const u = cyc / 0.55;
+        for (let k = 0; k < 6; k++) {
+          const a = (1 - k / 6) * (1 - u * 0.7) * clamp01(cold);
+          px(ctx, 500 - u * 120 + k * 3, 12 + u * 34 - k, 2, 1, `rgba(255,246,224,${a.toFixed(2)})`);
+        }
+      }
+    }
+    // dusk birds
+    if (cold < 0.72) {
+      const a = clamp01(1 - cold / 0.72);
+      const col = `rgba(42,28,62,${(0.78 * a).toFixed(2)})`;
+      const bx = ((t * 15 + 210) % 760) - 60;
+      const by = 24 + Math.sin(t * 0.7) * 4;
+      for (let i = 0; i < 5; i++) {
+        const ox = bx - i * 13 + (i % 2) * 4;
+        const oy = by - (i % 3) * 5 + Math.sin(i * 2.1) * 2;
+        const flap = Math.floor(t * 6 + i) % 2;
+        px(ctx, ox - 2, oy - flap, 2, 1, col);
+        px(ctx, ox, oy + 1 - flap, 2, 1, col);
+        px(ctx, ox + 2, oy - flap, 2, 1, col);
+      }
+    }
+  }
+
+  // ------------------------------------------------------------------ scrolling desert plain, road band & roadside life
+  private drawTerrain(ctx: Ctx, world: WorldState, cold: number, t: number): void {
+    const camX = this.cur.camX, camY = this.cur.camY;
+    const dc = (dusk: string, night: string, k = cold) => mixHex(dusk, night, k);
+    const roadSy = (sx: number): number => {
+      const wx = camX + (sx - VIEW_OX) / PX_PER_M;
+      const rs = sampleRoad(world, wx);
+      return VIEW_OY - (rs.y - camY) * PX_PER_M;
+    };
+    const roadWx = (sx: number): number => camX + (sx - VIEW_OX) / PX_PER_M;
+
+    // ---- plain behind the road (replaces env's flat ground; dithered bands)
+    const bandsD = ['#7a4766', '#693b5c', '#583250', '#482946', '#3a213c', '#2d1a33', '#22132a', '#190e22'];
+    const bandsN = ['#1c2b54', '#172246', '#121b3b', '#0e172f', '#0b1228', '#080e20', '#060a19', '#040713'];
+    const plainTop = 204;
+    const bandH = 14;
+    for (let i = 0; i < bandsD.length; i++) {
+      const y0 = plainTop + i * bandH;
+      ctx.fillStyle = dc(bandsD[i], bandsN[i]);
+      ctx.fillRect(0, y0, VIEW_W, bandH + 2);
+      // checker dither seam at the top of each band
+      if (i > 0) {
+        const prev = dc(bandsD[i - 1], bandsN[i - 1]);
+        for (let x = (i & 1); x < VIEW_W; x += 4) {
+          ctx.fillStyle = (x >> 2) % 2 === 0 ? prev : dc(bandsD[i], bandsN[i]);
+          ctx.fillRect(x, y0, 2, 2);
+        }
+      }
+    }
+    // distant scrub specks on the plain (static, far)
+    for (let i = 0; i < 46; i++) {
+      const sx = Math.floor(this.hash01(i * 71 + 3) * VIEW_W);
+      const sy = plainTop + 4 + Math.floor(this.hash01(i * 29 + 9) * 68);
+      const c = dc('#3c213e', '#0a1024');
+      px(ctx, sx, sy, 2 + (i % 3), 1, c);
+      if (i % 4 === 0) px(ctx, sx + 1, sy - 1, 1, 1, dc('#9a5a6e', '#2a4070'));
+    }
+
+    // ---- telephone poles + sagging wires (behind the RV, along the plain)
+    const poleStep = 46; // world metres
+    const firstPole = Math.floor((camX - 16) / poleStep) - 1;
+    const poleX: number[] = [];
+    for (let i = 0; i < 8; i++) {
+      const wx = (firstPole + i) * poleStep;
+      const sx = VIEW_OX + (wx - camX) * PX_PER_M;
+      poleX.push(sx);
+      if (sx < -60 || sx > VIEW_W + 60) continue;
+      const baseY = roadSy(sx) - 6;
+      const h = 68;
+      const sil = dc('#33203c', '#080d1e');
+      const lit = dc('#d98c7e', '#4a68a4');
+      // pole
+      px(ctx, sx - 1, baseY - h, 3, h, sil);
+      px(ctx, sx - 1, baseY - h, 1, h, dc('#4a2e48', '#101a34'));
+      px(ctx, sx - 9, baseY - h + 9, 19, 2, sil);
+      px(ctx, sx - 7, baseY - h + 15, 15, 2, sil);
+      px(ctx, sx - 1, baseY - h, 3, 2, lit);
+      px(ctx, sx - 9, baseY - h + 9, 3, 1, lit);
+      px(ctx, sx + 8, baseY - h + 9, 2, 1, lit);
+      // insulators
+      for (const dx of [-7, 0, 7]) { px(ctx, sx + dx - 1, baseY - h + 7, 2, 2, dc('#9a8090', '#3e5284')); px(ctx, sx + dx - 1, baseY - h + 13, 2, 2, dc('#9a8090', '#3e5284')); }
+      // little snow cap on the crossarm
+      if (cold > 0.55) px(ctx, sx - 9, baseY - h + 8, 19, 1, `rgba(236,244,255,${(0.8 * clamp01((cold - 0.55) / 0.3)).toFixed(2)})`);
+    }
+    // wires between adjacent poles
+    for (let i = 1; i < poleX.length - 2; i++) {
+      const x0 = poleX[i - 1], x1 = poleX[i];
+      if (x1 < -40 || x0 > VIEW_W + 40) continue;
+      for (const k of [-7, 0, 7]) {
+        const y0 = roadSy(x0) - 6 - 68 + 7 + (Math.abs(k) === 7 ? 0 : 0);
+        const y1 = roadSy(x1) - 6 - 68 + 7;
+        const steps = Math.min(56, Math.max(8, Math.round(Math.abs(x1 - x0) / 9)));
+        for (let q = 0; q <= steps; q++) {
+          const u = q / steps;
+          const sx = Math.round(lerp(x0, x1, u) + k);
+          const sy = Math.round(lerp(y0, y1, u) + Math.sin(u * Math.PI) * 9);
+          if (sx >= -2 && sx <= VIEW_W + 2) px(ctx, sx, sy, 2, 1, dc('#2a1c38', '#0a1026'));
+        }
+      }
+    }
+
+    // ---- mid-ground props: saguaros, bushes, rocks, fence posts, reflector posts
+    const propStep = 11; // metres
+    const firstProp = Math.floor((camX - 12) / propStep) - 1;
+    for (let i = 0; i < 30; i++) {
+      const idx = firstProp + i;
+      const wx = idx * propStep + (this.hash01(idx * 91) - 0.5) * 5;
+      const sx = Math.round(VIEW_OX + (wx - camX) * PX_PER_M);
+      if (sx < -40 || sx > VIEW_W + 40) continue;
+      const kindR = this.hash01(idx * 17 + 5);
+      const baseY = Math.round(roadSy(sx) - 2 - Math.floor(this.hash01(idx * 31 + 7) * 10));
+      const sil = dc('#2e1c36', '#070c1c');
+      const mid = dc('#4a2c44', '#101a36');
+      const lit = dc('#e8a084', '#5a7ab8');
+      if (kindR < 0.3) {
+        // saguaro cactus
+        const h = 20 + Math.floor(this.hash01(idx * 13 + 2) * 18);
+        px(ctx, sx - 2, baseY - h, 4, h, sil);
+        px(ctx, sx - 1, baseY - h, 1, h - 2, mid);
+        px(ctx, sx - 1, baseY - h, 1, 4, lit);
+        px(ctx, sx - 8, baseY - Math.round(h * 0.55), 7, 3, sil);
+        px(ctx, sx - 8, baseY - Math.round(h * 0.55) - 8, 3, 11, sil);
+        px(ctx, sx - 8, baseY - Math.round(h * 0.55) - 8, 1, 5, lit);
+        px(ctx, sx + 2, baseY - Math.round(h * 0.42), 7, 3, sil);
+        px(ctx, sx + 6, baseY - Math.round(h * 0.42) - 7, 3, 10, sil);
+        px(ctx, sx + 6, baseY - Math.round(h * 0.42) - 7, 1, 4, lit);
+        if (cold > 0.55) px(ctx, sx - 2, baseY - h, 4, 1, 'rgba(238,246,255,0.85)');
+      } else if (kindR < 0.55) {
+        // desert bush / grass tuft
+        const w = 8 + Math.floor(this.hash01(idx * 23) * 10);
+        ellipsePx(ctx, sx, baseY - 3, w * 0.55, 4, sil);
+        ellipsePx(ctx, sx - w * 0.3, baseY - 5, w * 0.35, 3, sil);
+        ellipsePx(ctx, sx + w * 0.25, baseY - 6, w * 0.35, 3, mid);
+        px(ctx, sx - 4, baseY - 8, 4, 1, lit);
+        px(ctx, sx + 2, baseY - 9, 3, 1, lit);
+        for (let k = 0; k < 5; k++) px(ctx, sx - 7 + k * 3, baseY - 9 - (k % 3) * 2, 1, 6 + (k % 3) * 2, sil);
+      } else if (kindR < 0.78) {
+        // rock pile
+        const rw = 8 + Math.floor(this.hash01(idx * 41) * 10);
+        polyPx(ctx, [[sx - rw, baseY + 1], [sx - rw * 0.6, baseY - rw * 0.55], [sx - rw * 0.1, baseY - rw * 0.8], [sx + rw * 0.5, baseY - rw * 0.4], [sx + rw, baseY + 1]], sil);
+        px(ctx, sx - rw * 0.5, baseY - rw * 0.5, Math.max(2, rw * 0.4), 2, mid);
+        px(ctx, sx - rw * 0.2, baseY - rw * 0.78, Math.max(2, rw * 0.35), 2, lit);
+        if (cold > 0.55) px(ctx, sx - rw * 0.5, baseY - rw * 0.62, rw * 0.7, 2, 'rgba(238,246,255,0.8)');
+      } else {
+        // fence post pair with rail
+        for (const dx of [-6, 6]) { px(ctx, sx + dx, baseY - 12, 3, 13, sil); px(ctx, sx + dx, baseY - 12, 1, 8, mid); px(ctx, sx + dx, baseY - 12, 3, 1, lit); }
+        px(ctx, sx - 7, baseY - 8, 16, 2, sil); px(ctx, sx - 6, baseY - 12, 14, 1, 'rgba(0,0,0,0)');
+      }
+    }
+    // reflector posts every 25 m, close to the road edge
+    const firstPost = Math.floor((camX - 6) / 25) * 25;
+    for (let wx = firstPost; wx < camX + 8; wx += 25) {
+      const sx = Math.round(VIEW_OX + (wx - camX) * PX_PER_M);
+      if (sx < -8 || sx > VIEW_W + 8) continue;
+      const sy = Math.round(roadSy(sx));
+      const pc = dc('#cfc4b0', '#6c7396');
+      px(ctx, sx - 1, sy - 13, 3, 12, PAL.outline);
+      px(ctx, sx, sy - 12, 1, 10, pc);
+      px(ctx, sx - 2, sy - 15, 5, 4, PAL.outline);
+      px(ctx, sx - 1, sy - 14, 3, 2, '#ff9a3e');
+      px(ctx, sx - 1, sy - 14, 1, 1, '#ffe7b0');
+    }
+    // arrival sign near POI
+    {
+      const signWx = world.road.poiX - 35;
+      const sx = Math.round(VIEW_OX + (signWx - camX) * PX_PER_M);
+      if (sx > -70 && sx < VIEW_W + 80) {
+        const sy = Math.round(roadSy(sx));
+        px(ctx, sx - 3, sy - 34, 6, 35, PAL.outline);
+        px(ctx, sx - 2, sy - 33, 4, 33, '#7c4a36');
+        px(ctx, sx - 2, sy - 33, 1, 33, '#c08a56');
+        px(ctx, sx - 24, sy - 51, 54, 21, PAL.outline);
+        px(ctx, sx - 23, sy - 50, 52, 19, '#2f707e');
+        px(ctx, sx - 23, sy - 50, 52, 3, '#7ccfda');
+        px(ctx, sx - 23, sy - 34, 52, 3, '#1f4e5a');
+        circlePx(ctx, sx + 14, sy - 42, 4, '#ffd88a');
+        polyPx(ctx, [[sx - 12, sy - 34], [sx - 2, sy - 43], [sx + 8, sy - 34]], '#f4e6c7');
+        polyPx(ctx, [[sx + 2, sy - 34], [sx + 14, sy - 45], [sx + 26, sy - 34]], '#c9b48c');
+        for (let k = 0; k < 5; k++) {
+          const fx = sx - 20 + k * 11;
+          px(ctx, fx, sy - 55, 6, 4, PAL.outline);
+          px(ctx, fx + 1, sy - 54, 4, 2, ['#e8863c', '#f6e8c9', '#4d9fae', '#c86486', '#e8863c'][k]);
+        }
+        px(ctx, sx - 24, sy - 56, 56, 1, '#1c1428');
+        px(ctx, sx - 11, sy - 43, 1, 6, '#1c1428');
+        circlePx(ctx, sx - 11, sy - 40, 3, '#ffd27a');
+        circlePx(ctx, sx - 11, sy - 40, 1, '#fff8dc');
+      }
+    }
+
+    // ---- asphalt road band following the road profile
+    for (let sx = -2; sx <= VIEW_W + 2; sx += 2) {
+      const top = Math.round(roadSy(sx));
+      const wx = roadWx(sx);
+      const surfRs = sampleRoad(world, wx).surface;
+      const gravel = surfRs === 'gravel';
+      // gravel sprinkles through the section
+      const speck = this.hash01(Math.floor(wx * 3) * 7 + 13);
+      const rim = dc(gravel ? '#d8b090' : '#c98a94', gravel ? '#7e98c8' : '#6c88bc');
+      const midC = dc(gravel ? '#584454' : '#403a5c', gravel ? '#2a2a44' : '#1d2644');
+      const darkC = dc(gravel ? '#3e3042' : '#2b2646', gravel ? '#1a1c30' : '#121a32');
+      const edgeC = dc('#1d1630', '#0a0f22');
+      px(ctx, sx, top, 2, 2, rim);
+      px(ctx, sx, top + 2, 2, 5, midC);
+      px(ctx, sx, top + 7, 2, 5, darkC);
+      px(ctx, sx, top + 12, 2, 3, edgeC);
+      if (speck < 0.34) px(ctx, sx, top + 3 + Math.floor(speck * 30) % 6, 2, 1, dc('#7a6c8a', '#3c4e7c'));
+      else if (speck > 0.82) px(ctx, sx, top + 4 + Math.floor((speck - 0.82) * 20) % 5, 2, 1, dc('#2a2038', '#0e1426'));
+      // lane dashes: 1.8 m dash every 9 m
+      const m = ((wx % 9) + 9) % 9;
+      if (m < 1.8) {
+        const lc = dc('#f2d3a2', '#93a8d8');
+        px(ctx, sx, top + 6, 2, 2, lc);
+        px(ctx, sx, top + 6, 2, 1, dc('#fff0cc', '#c8d8f6'));
+      }
+    }
+    // road edge shadow / dirt lip below road
+    for (let sx = 0; sx <= VIEW_W + 2; sx += 4) {
+      const top = Math.round(roadSy(sx));
+      px(ctx, sx, top + 15, 4, 2, dc('#231636', '#080c1c'));
+    }
+
+    // ---- earth cross-section under the road (foreground base)
+    for (let sx = -2; sx <= VIEW_W + 2; sx += 4) {
+      const top = Math.round(roadSy(sx)) + 16;
+      px(ctx, sx, top + 5, 4, 3, dc('#3c2540', '#0d1428'));
+      px(ctx, sx, top + 8, 4, 8, dc('#2e1c34', '#0a1020'));
+      px(ctx, sx, top + 16, 4, 80, dc('#22142a', '#070b18'));
+      if (((sx >> 2) + 1) % 5 === 0) px(ctx, sx + 1, top + 9 + ((sx >> 2) % 3), 2, 1, dc('#6a4258', '#1a2440'));
+      if (((sx >> 2) + 3) % 7 === 0) px(ctx, sx, top + 22 + ((sx >> 1) % 4), 2, 2, dc('#3a2440', '#0e152a'));
+    }
+    // snow dusting on the bottom lip of the road at deep cold
+    if (cold > 0.62) {
+      const sv = clamp01((cold - 0.62) / 0.3);
+      for (let sx = 0; sx <= VIEW_W + 2; sx += 6) {
+        const top = Math.round(roadSy(sx)) + 13;
+        const hh = this.hash01(Math.floor(sx / 6) * 13 + 7) > 0.45 ? 1 : 2;
+        px(ctx, sx, top, 6, hh, `rgba(232,242,255,${(0.72 * sv).toFixed(2)})`);
+        px(ctx, sx, top + hh, 6, 1, `rgba(130,160,216,${(0.7 * sv).toFixed(2)})`);
+      }
+    }
+
+    // ---- rolling dust / snow spray behind the rear wheel
+    const speed = Math.abs(world.vehicle.vx);
+    if (speed > 0.6) {
+      for (let k = 301 - 300; k >= 1; k--) { /* noop */ break; }
+      for (let k = 0; k < 4; k++) {
+        const u = ((t * (1.6 + speed * 0.22) + k / 4) % 1);
+        const wx = this.cur.vx - 2.2 - u * 1.9;
+        const sx = VIEW_OX + (wx - camX) * PX_PER_M;
+        const sy = roadSy(sx) - 1 - u * (5 + k * 2);
+        const a = (1 - u) * 0.45;
+        const col = cold > 0.6 ? `rgba(226,238,255,${a.toFixed(2)})` : `rgba(214,160,142,${a.toFixed(2)})`;
+        px(ctx, sx - 2, sy, 3 + Math.round(u * 4), 2 + Math.round(u * 2), col);
+        if (k % 2 === 0) px(ctx, sx - 4, sy + 1, 2, 1, col);
+      }
+    }
+  }
+
+  // ------------------------------------------------------------------ near foreground strip (passes in front of wheels)
+  private drawForeground(ctx: Ctx, world: WorldState, cold: number, t: number): void {
+    const camX = this.cur.camX, camY = this.cur.camY;
+    const dc = (dusk: string, night: string) => mixHex(dusk, night, cold);
+    // ground line near bottom
+    const baseY = VIEW_H - 16 + Math.round((camY - 1.7) * 0);
+    // scrolling foreground silhouettes (parallax 1.22)
+    const scroll = camX * 1.22;
+    const step = 6.5; // metres of scroll
+    const first = Math.floor((scroll - 12) / step) - 1;
+    const inkC = dc('#150e22', '#050810');
+    const inkMid = dc('#2a1a36', '#0c1226');
+    const rim = dc('#b46a74', '#4a5e96');
+    for (let i = 0; i < 28; i++) {
+      const idx = first + i;
+      const wx = idx * step + (this.hash01(idx * 73 + 1) - 0.5) * 4;
+      const sx = Math.round(VIEW_OX + (wx - scroll) * PX_PER_M);
+      if (sx < -30 || sx > VIEW_W + 30) continue;
+      const r = this.hash01(idx * 37 + 11);
+      if (r < 0.42) {
+        // dark grass / shrub tuft along the bottom edge
+        const w = 10 + Math.floor(this.hash01(idx * 5) * 12);
+        ellipsePx(ctx, sx, baseY + 6, w * 0.7, 6, inkC);
+        for (let k = 0; k < 6; k++) {
+          const gx = sx - w * 0.5 + k * (w / 5);
+          const gh = 5 + Math.floor(this.hash01(idx * 13 + k) * 8);
+          px(ctx, gx, baseY + 3 - gh, 1, gh, inkC);
+          px(ctx, gx + 1, baseY + 4 - gh, 1, Math.max(1, gh - 3), inkMid);
+        }
+        px(ctx, sx - w * 0.3, baseY - 2, Math.max(2, w * 0.35), 1, rim);
+      } else if (r < 0.72) {
+        // small foreground rock
+        const rw = 6 + Math.floor(this.hash01(idx * 19) * 8);
+        polyPx(ctx, [[sx - rw, baseY + 8], [sx - rw * 0.5, baseY + 1], [sx + rw * 0.2, baseY - 2], [sx + rw * 0.8, baseY + 3], [sx + rw, baseY + 8]], inkC);
+        px(ctx, sx - rw * 0.4, baseY, rw * 0.6, 2, inkMid);
+        px(ctx, sx - rw * 0.15, baseY - 2, rw * 0.35, 1, rim);
+      } else if (r < 0.84) {
+        // tall dry stalk passing fast
+        const hh = 20 + Math.floor(this.hash01(idx * 11) * 16);
+        px(ctx, sx, baseY + 4 - hh, 2, hh, inkC);
+        px(ctx, sx, baseY + 4 - hh, 1, 6, rim);
+        for (let k = 0; k < 4; k++) px(ctx, sx - 3 + k * 2, baseY + 2 - hh + k * 4, 3, 1, inkC);
+        ellipsePx(ctx, sx, baseY + 2 - hh, 3, 5, inkC);
+      }
+    }
+    // snow banks in deep cold (in front of the road bottom)
+    if (cold > 0.56) {
+      const sv = clamp01((cold - 0.56) / 0.32);
+      const hi = `rgba(240,247,255,${(0.92 * sv).toFixed(2)})`;
+      const mid = `rgba(196,216,246,${(0.92 * sv).toFixed(2)})`;
+      const lo = `rgba(128,156,214,${(0.92 * sv).toFixed(2)})`;
+      for (let sx = -8; sx <= VIEW_W + 8; sx += 8) {
+        const n = Math.sin(sx * 0.045 + 1.3) * 0.6 + Math.sin(sx * 0.11) * 0.4;
+        const h = Math.round(3 + (n + 1) * 3.2 * sv);
+        if (h <= 2) continue;
+        px(ctx, sx, VIEW_H - h, 8, h, mid);
+        px(ctx, sx, VIEW_H - h, 8, 1, hi);
+        px(ctx, sx, VIEW_H - 2, 8, 2, lo);
+      }
+      // snow-capped foreground rocks
+      for (let i = 0; i < 10; i++) {
+        const idx = first + i * 2;
+        const wx = idx * step + 2;
+        const sx = Math.round(VIEW_OX + (wx - scroll) * PX_PER_M);
+        if (sx < -20 || sx > VIEW_W + 20) continue;
+        if (this.hash01(idx * 53 + 3) > 0.55) continue;
+        const rw = 5 + Math.floor(this.hash01(idx * 23) * 5);
+        polyPx(ctx, [[sx - rw, VIEW_H - 4], [sx - rw * 0.4, VIEW_H - 10], [sx + rw * 0.4, VIEW_H - 9], [sx + rw, VIEW_H - 4]], inkC);
+        px(ctx, sx - rw * 0.4, VIEW_H - 11, rw * 0.8, 2, hi);
+      }
+    }
+    void world; void t;
+  }
+
   private skyColor(stops: RGB[], u: number): RGB {
     const uu = clamp01(u);
     let i = 0;
@@ -942,49 +1324,63 @@ export class Renderer {
   // ------------------------------------------------------------------ RV shell dynamic bits
   private drawShellDynamic(ctx: Ctx, world: WorldState, cold: number, t: number): void {
     const speed = Math.abs(world.vehicle.vx);
-    // wind turbine blades (hub at local px (-10, -101), local-down coords inside rotated ctx)
-    const hx = -10, hy = -101;
+    // roof wind turbine (hub at plate-local 156,-134)
+    const hx = 156, hy = -134;
     const spin = t * (1.1 + speed * 0.95);
     for (let b = 0; b < 3; b++) {
       const a = spin + (b * Math.PI * 2) / 3;
       const c = Math.cos(a), s = Math.sin(a);
-      // blade: two segments tapered with pixel lines
-      const midX = hx + c * 6, midY = hy + s * 6, tipX = hx + c * 11.5, tipY = hy + s * 11.5;
-      linePx(ctx, hx, hy, midX, midY, O_D(), 4);
-      linePx(ctx, midX, midY, tipX, tipY, O_D(), 3);
+      const midX = hx + c * 6, midY = hy + s * 6, tipX = hx + c * 12, tipY = hy + s * 12;
+      linePx(ctx, hx, hy, midX, midY, PAL.outlineDeep, 4);
+      linePx(ctx, midX, midY, tipX, tipY, PAL.outlineDeep, 3);
       linePx(ctx, hx, hy, midX, midY, '#f6ecd6', 2);
       linePx(ctx, midX, midY, tipX, tipY, '#f6ecd6', 1);
       px(ctx, tipX - 1, tipY - 1, 2, 2, '#ff9a3e');
     }
-    circlePx(ctx, hx, hy, 4, O_D());
+    circlePx(ctx, hx, hy, 4, PAL.outlineDeep);
     circlePx(ctx, hx, hy, 3, '#c3ccd8');
     circlePx(ctx, hx, hy, 1, '#ffd27a');
 
-    // snow cap on roof / luggage / AC when cold
-    if (cold > 0.5) {
-      const sv = clamp01((cold - 0.5) / 0.4);
-      const snow = `rgba(240,247,255,${(0.9 * sv).toFixed(2)})`;
-      const snowLo = `rgba(160,196,232,${(0.85 * sv).toFixed(2)})`;
-      for (let x = -198; x < 152; x += 6) {
-        const bump = Math.round(Math.sin(x * 0.14) * 0.6 + Math.sin(x * 0.05 + 1) * 0.9) + 1;
-        px(ctx, x, -88 - bump, 6, bump + 1, snow);
-        px(ctx, x, -88, 6, 1, snowLo);
+    // snow blanket on roof, luggage, solar panel & AC when cold
+    if (cold > 0.52) {
+      const sv = clamp01((cold - 0.52) / 0.36);
+      const snow = `rgba(244,249,255,${(0.92 * sv).toFixed(2)})`;
+      const snowLo = `rgba(158,186,236,${(0.88 * sv).toFixed(2)})`;
+      const snowMid = `rgba(204,224,250,${(0.9 * sv).toFixed(2)})`;
+      // roof edge (plate-local roof top y=-106 across x -222..216)
+      for (let x = -218; x < 214; x += 6) {
+        const bump = Math.round(Math.sin(x * 0.11) * 0.7 + Math.sin(x * 0.045 + 1) * 0.9) + 1;
+        px(ctx, x, -106 - bump, 6, bump + 1, snow);
+        px(ctx, x, -105, 6, 1, snowLo);
       }
-      // on luggage top
-      px(ctx, -170, -110, 58, 3, snow);
-      px(ctx, -105, -105, 26, 2, snow);
-      px(ctx, -78, -102, 26, 2, snow);
-      // on AC unit
-      px(ctx, 36, -106, 58, 3, snow);
-      px(ctx, 40, -108, 40, 2, snow);
+      // luggage pile
+      px(ctx, -170, -142, 66, 3, snow); px(ctx, -166, -144, 46, 2, snow); px(ctx, -170, -140, 66, 1, snowLo);
+      px(ctx, -100, -134, 42, 3, snow); px(ctx, -96, -136, 30, 2, snow);
+      // rolled blanket (rounded)
+      px(ctx, -54, -134, 58, 3, snow); px(ctx, -50, -136, 40, 2, snowMid); px(ctx, -54, -132, 58, 1, snowLo);
+      // crate + plant
+      px(ctx, 8, -132, 28, 2, snow); px(ctx, 12, -134, 14, 2, snowMid);
+      // solar panel leading edge
+      for (let x = 44; x <= 132; x += 8) px(ctx, x, -128 - Math.round((x - 44) * 0.06), 8, 2, snowMid);
+      // AC unit
+      px(ctx, 146, -124, 38, 3, snow); px(ctx, 152, -126, 24, 2, snow);
+    }
+    // icicles on the roof overhang near the cab when deep freeze
+    if (cold > 0.72) {
+      const iv = clamp01((cold - 0.72) / 0.25);
+      const ic = `rgba(214,236,255,${(0.85 * iv).toFixed(2)})`;
+      for (let k = 0; k < 12; k++) {
+        const ix = 196 + k * 4 + ((k * 7) % 3);
+        const len = 2 + ((k * 5) % 4);
+        px(ctx, ix, -62, 1, len, ic);
+        px(ctx, ix, -62, 1, 1, '#ffffff');
+      }
     }
   }
 
   // ------------------------------------------------------------------ interior
   private drawInterior(ctx: Ctx, world: WorldState, opts: RenderOptions, cold: number, t: number): void {
     const gw = world.grid.w, gh = world.grid.h;
-    // cached cozy cabin background
-    if (this.cabinBg) ctx.drawImage(this.cabinBg, 0, 0);
 
     // heat overlay (debug view)
     if (opts.heatView) {
@@ -1107,61 +1503,85 @@ export class Renderer {
 
   private drawWindow(ctx: Ctx, x: number, y: number, cold: number, t: number): void {
     const O = PAL.outline;
-    // frame
-    px(ctx, x + 1, y + 1, 30, 30, O);
-    px(ctx, x + 2, y + 1, 28, 28, '#8a6248');
-    px(ctx, x + 2, y + 1, 28, 2, '#c99868');
-    px(ctx, x + 2, y + 3, 28, 24, '#f2e3c2');
-    px(ctx, x + 3, y + 4, 26, 22, '#d8c49c');
-    // glass
-    const glassTop = mixHex('#3f5596', '#0c1638', cold);
-    const glassMid = mixHex('#c26a92', '#1a2a5e', cold);
-    const glassLow = mixHex('#ffb26a', '#2f4c8c', cold);
-    px(ctx, x + 5, y + 6, 22, 9, glassTop);
-    px(ctx, x + 5, y + 15, 22, 7, glassMid);
-    px(ctx, x + 5, y + 22, 22, 4, glassLow);
-    // dither transition bands
-    for (let i = 0; i < 22; i += 2) {
-      px(ctx, x + 5 + i, y + 14, 1, 1, i % 4 === 0 ? glassMid : glassTop);
-      px(ctx, x + 5 + i, y + 21, 1, 1, i % 4 === 2 ? glassMid : glassLow);
+    // opaque wooden frame filling the full 32x32 cell (rounded outer corners)
+    px(ctx, x + 2, y + 1, 28, 30, O); px(ctx, x + 1, y + 2, 30, 28, O);
+    px(ctx, x + 2, y + 1, 28, 30, '#a26848');
+    px(ctx, x + 1, y + 2, 30, 28, '#a26848');
+    px(ctx, x + 2, y + 1, 28, 2, '#f0c88c'); px(ctx, x + 1, y + 2, 2, 25, '#d8a468');
+    px(ctx, x + 2, y + 28, 28, 3, '#6a4034'); px(ctx, x + 28, y + 4, 3, 24, '#6a4034');
+    px(ctx, x + 2, y + 2, 2, 2, '#ffe2ae'); px(ctx, x + 28, y + 2, 2, 2, '#ffe2ae');
+    px(ctx, x + 2, y + 28, 28, 1, '#c88a5c');
+    // glass 22x22
+    const gx = x + 5, gy = y + 5, gw = 22, gh = 22;
+    const bd = ['#2f286a', '#5e3478', '#9c437c', '#d8626e', '#ff9a68'];
+    const bn = ['#060b20', '#0b1734', '#122650', '#1b386e', '#2a4f8c'];
+    for (let i = 0; i < 5; i++) {
+      const yy = gy + Math.round((i * gh) / 5);
+      const hh = Math.round(((i + 1) * gh) / 5) - Math.round((i * gh) / 5);
+      px(ctx, gx, yy, gw, hh, mixHex(bd[i], bn[i], cold));
     }
-    // dusk sun / clouds or night stars & moon
-    if (cold < 0.55) {
-      circlePx(ctx, x + 20, y + 19, 3, 'rgba(255,236,180,0.95)');
-      ellipsePx(ctx, x + 11, y + 10, 6, 2, 'rgba(255,200,160,0.65)');
-      ellipsePx(ctx, x + 22, y + 12, 4, 1, 'rgba(255,200,160,0.5)');
-    } else {
-      const mv = clamp01((cold - 0.55) / 0.3);
-      for (const [sx, sy] of [[9, 9], [16, 12], [13, 8], [23, 10], [19, 16]] as [number, number][]) {
-        px(ctx, x + sx, y + sy, 1, 1, `rgba(230,238,255,${(0.85 * mv).toFixed(2)})`);
+    // sun (dusk) / moon (night)
+    if (cold < 0.7) {
+      const u = clamp01(1 - cold / 0.7);
+      circlePx(ctx, gx + 7, gy + 15, 4, `rgba(255,214,150,${(0.35 * u).toFixed(2)})`);
+      circlePx(ctx, gx + 7, gy + 15, 3, `rgba(255,228,158,${u.toFixed(2)})`);
+      px(ctx, gx + 6, gy + 13, 2, 2, `rgba(255,248,214,${u.toFixed(2)})`);
+    }
+    if (cold > 0.3) {
+      const u = clamp01((cold - 0.3) / 0.5);
+      px(ctx, gx + 7, gy + 6, 4, 5, `rgba(248,244,224,${u.toFixed(2)})`);
+      px(ctx, gx + 8, gy + 5, 2, 7, `rgba(248,244,224,${u.toFixed(2)})`);
+      px(ctx, gx + 10, gy + 7, 2, 2, mixHex('#122650', '#0b1734', 0));
+      px(ctx, gx + 17, gy + 5, 1, 1, `rgba(238,244,255,${u.toFixed(2)})`);
+      px(ctx, gx + 14, gy + 10, 1, 1, `rgba(220,232,255,${(0.8 * u).toFixed(2)})`);
+    }
+    // distant mesas along the horizon
+    const m1 = mixHex('#5a3568', '#101c40', cold);
+    const m2 = mixHex('#b5647c', '#2c4478', cold);
+    px(ctx, gx, gy + gh - 6, gw, 6, m1);
+    polyPx(ctx, [[gx + 1, gy + gh - 6], [gx + 5, gy + gh - 11], [gx + 9, gy + gh - 11], [gx + 11, gy + gh - 6]], m2);
+    polyPx(ctx, [[gx + 12, gy + gh - 6], [gx + 16, gy + gh - 13], [gx + 20, gy + gh - 9], [gx + 22, gy + gh - 6]], m2);
+    px(ctx, gx + 5, gy + gh - 11, 4, 1, mixHex('#ffd6a2', '#9ab6e8', cold));
+    // snow dots in the night glass
+    if (cold > 0.65) {
+      const sv = clamp01((cold - 0.65) / 0.3);
+      for (let k = 0; k < 5; k++) {
+        const sx2 = gx + 2 + ((k * 5 + Math.floor(t * 3 + k)) % 18);
+        px(ctx, sx2, gy + 2 + ((k * 3 + Math.floor(t * 4 + k)) % 12), 1, 1, `rgba(240,247,255,${(0.85 * sv).toFixed(2)})`);
       }
-      circlePx(ctx, x + 21, y + 12, 4, `rgba(232,238,255,${mv.toFixed(2)})`);
-      circlePx(ctx, x + 23, y + 11, 3, rgb([14, 24, 56]));
     }
-    // snow drift on sill at night
-    if (cold > 0.5) {
-      px(ctx, x + 5, y + 24, 22, 2, '#dceafc');
-      px(ctx, x + 7, y + 25, 8, 1, '#ffffff');
+    // glass glint + inner top shadow
+    px(ctx, gx + 3, gy + 9, 1, 5, 'rgba(255,240,214,0.28)');
+    px(ctx, gx, gy, gw, 1, 'rgba(24,14,32,0.5)');
+    px(ctx, gx, gy, 1, gh, 'rgba(24,14,32,0.4)');
+    // window muntins
+    px(ctx, gx + 10, gy, 2, gh, '#6a4034'); px(ctx, gx + 10, gy, 1, gh, '#e0ae74');
+    px(ctx, gx, gy + 10, gw, 2, '#6a4034'); px(ctx, gx, gy + 10, gw, 1, '#e0ae74');
+    // tied-back teal curtains + cream scalloped valance
+    const teal = '#2f7f92', tealHi = '#6cc0cc', tealLo = '#1c5266';
+    px(ctx, x + 4, y + 3, 24, 5, teal);
+    for (let k = 0; k < 4; k++) {
+      const cx2 = x + 6 + k * 6;
+      px(ctx, cx2 - 1, y + 3, 5, 4, k % 2 ? tealHi : '#3f95a8');
+      px(ctx, cx2, y + 6, 4, 2, tealLo);
     }
-    // glass reflection streaks
-    ctx.fillStyle = 'rgba(255,255,255,0.22)';
-    polyPx(ctx, [[x + 6, y + 12], [x + 12, y + 6], [x + 15, y + 6], [x + 6, y + 15]], 'rgba(255,255,255,0.20)');
-    polyPx(ctx, [[x + 20, y + 13], [x + 26, y + 7], [x + 27, y + 9], [x + 21, y + 15]], 'rgba(255,255,255,0.14)');
-    // mullions
-    px(ctx, x + 15, y + 6, 2, 20, '#f2e3c2');
-    px(ctx, x + 16, y + 6, 1, 20, '#d8c49c');
-    px(ctx, x + 5, y + 14, 22, 2, '#f2e3c2');
-    px(ctx, x + 5, y + 15, 22, 1, '#d8c49c');
-    // little cactus pot on sill
-    px(ctx, x + 11, y + 23, 7, 3, O);
-    px(ctx, x + 12, y + 24, 5, 1, '#c66a42');
-    px(ctx, x + 13, y + 19, 2, 4, '#3f8a5c');
-    px(ctx, x + 13, y + 19, 1, 3, '#6cc088');
-    px(ctx, x + 12, y + 21, 1, 1, '#3f8a5c');
-    px(ctx, x + 15, y + 21, 1, 1, '#3f8a5c');
-    // outer drop shadow
-    px(ctx, x + 1, y + 31, 30, 1, 'rgba(10,8,20,0.35)');
-    void t;
+    px(ctx, x + 4, y + 3, 24, 1, '#a8e2e4'); px(ctx, x + 4, y + 7, 24, 1, tealLo);
+    px(ctx, x + 4, y + 8, 4, 13, O); px(ctx, x + 5, y + 7, 2, 14, teal); px(ctx, x + 5, y + 9, 1, 8, tealHi); px(ctx, x + 7, y + 15, 1, 5, tealLo);
+    px(ctx, x + 24, y + 8, 4, 13, O); px(ctx, x + 25, y + 7, 2, 14, teal); px(ctx, x + 25, y + 9, 1, 8, tealHi); px(ctx, x + 26, y + 15, 1, 5, tealLo);
+    // curtain tie-backs
+    px(ctx, x + 4, y + 17, 4, 2, '#ffd27a'); px(ctx, x + 24, y + 17, 4, 2, '#ffd27a');
+    // little potted herb on the sill
+    px(ctx, x + 3, y + 28, 7, 3, O); px(ctx, x + 4, y + 28, 5, 2, '#c9743c'); px(ctx, x + 3, y + 27, 7, 1, '#f0a05c');
+    px(ctx, x + 5, y + 25, 1, 3, '#3f7a4a'); px(ctx, x + 6, y + 24, 2, 2, '#5fa262'); px(ctx, x + 4, y + 26, 2, 1, '#4c8c52');
+    // frost corners at cold
+    if (cold > 0.62) {
+      const sv = clamp01((cold - 0.62) / 0.3);
+      const f1 = `rgba(232,244,255,${(0.62 * sv).toFixed(2)})`;
+      px(ctx, gx, gy, 3, 2, f1); px(ctx, gx, gy, 2, 4, f1); px(ctx, gx + gw - 2, gy, 2, 3, f1); px(ctx, gx + gw - 4, gy, 4, 1, f1);
+      px(ctx, gx, gy + gh - 2, 2, 2, f1); px(ctx, gx + gw - 2, gy + gh - 1, 2, 1, f1);
+    }
+    // soft outer rim highlight
+    px(ctx, x + 3, y, 24, 1, '#ffe0aa');
   }
 
   private drawHeatPipes(ctx: Ctx, world: WorldState, t: number): void {
@@ -1442,23 +1862,22 @@ export class Renderer {
       const ix = 192 + pxm * 64 + offsetX;
       const iy = 128;
       const task = cr.taskId ? world.taskBoard.tasks[cr.taskId] : null;
-      drawCrewSprite(
-        ctx,
-        {
-          id: cr.id,
-          ix,
-          iy,
-          facing: cr.facing || 1,
-          activity: cr.activity,
-          staggerS: cr.staggerS,
-          workAnimS: cr.workAnimS,
-          bodyTempC: cr.needs.bodyTempC,
-          taskKind: task ? task.kind : null,
-          progress: task ? task.progress : 0,
-          hasProgressBar: !!task && task.durationS > 0.2 && task.kind !== 'idle',
-        },
-        t,
-      );
+      const params = {
+        id: cr.id,
+        ix,
+        iy,
+        facing: cr.facing || 1,
+        activity: cr.activity,
+        staggerS: cr.staggerS,
+        workAnimS: cr.workAnimS,
+        bodyTempC: cr.needs.bodyTempC,
+        taskKind: task ? task.kind : null,
+        progress: task ? task.progress : 0,
+        hasProgressBar: !!task && task.durationS > 0.2 && task.kind !== 'idle',
+      };
+      const sheet = cr.id === 1 ? this.plates.crewHe : this.plates.crewZhou;
+      if (ready(sheet)) drawCrewSheet(ctx, sheet, params, t, t * 7.5 + cr.id * 1.3);
+      else drawCrewSprite(ctx, params, t);
     }
     void gw;
   }
@@ -1640,17 +2059,12 @@ export class Renderer {
   private drawAtmosphere(ctx: Ctx, world: WorldState, cold: number, t: number, opts: RenderOptions): void {
     // ---- night / cold color grade (whole frame; sky already night-blended)
     if (cold > 0.02) {
-      // cool deep-blue wash + slight top darkening
+      // gentle cool night wash (keeps the painted night plate readable)
       const g = ctx.createLinearGradient(0, 0, 0, VIEW_H);
-      g.addColorStop(0, `rgba(10,14,48,${(0.30 * cold).toFixed(3)})`);
-      g.addColorStop(0.6, `rgba(16,22,64,${(0.26 * cold).toFixed(3)})`);
-      g.addColorStop(1, `rgba(20,26,72,${(0.22 * cold).toFixed(3)})`);
+      g.addColorStop(0, `rgba(8,12,44,${(0.16 * cold).toFixed(3)})`);
+      g.addColorStop(0.55, `rgba(12,18,56,${(0.12 * cold).toFixed(3)})`);
+      g.addColorStop(1, `rgba(16,22,60,${(0.10 * cold).toFixed(3)})`);
       ctx.fillStyle = g;
-      ctx.fillRect(0, 0, VIEW_W, VIEW_H);
-    }
-    // subtle warm dusk wash
-    if (cold < 0.6) {
-      ctx.fillStyle = `rgba(255,150,90,${(0.045 * (1 - cold / 0.6)).toFixed(3)})`;
       ctx.fillRect(0, 0, VIEW_W, VIEW_H);
     }
 
@@ -1686,12 +2100,13 @@ export class Renderer {
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
 
-    // fairy light bulbs (cabin background coordinates: interior px)
-    const bulbs: [number, number][] = [[25, 20], [43, 22], [53, 20], [333, 20], [349, 22], [363, 20]];
-    for (let i = 0; i < bulbs.length; i++) {
-      const bp = this.interiorToBuffer(bulbs[i][0], bulbs[i][1] + 3);
-      const tw = 0.75 + 0.25 * Math.sin(t * 2.2 + i * 1.7);
-      glow(ctx, bp.x, bp.y, 26, `rgba(255,196,110,${(0.20 * strength * tw).toFixed(3)})`);
+    // pendant lamp warm pools + string light twinkle (plate interior px)
+    const lamps: [number, number, number][] = [[134, 38, 54], [260, 40, 50], [80, 20, 34], [304, 20, 34]];
+    for (let i = 0; i < lamps.length; i++) {
+      const bp = this.interiorToBuffer(lamps[i][0], lamps[i][1]);
+      const tw = 0.86 + 0.14 * Math.sin(t * 2.1 + i * 1.7);
+      const k = i < 2 ? strength : 0.5 + 0.5 * cold;
+      glow(ctx, bp.x, bp.y, lamps[i][2], `rgba(255,190,112,${(0.20 * k * tw).toFixed(3)})`);
     }
     // interior ceiling lamp (if installed & powered)
     const lightOn = world.derived.lightsOn === true && this.flickerT <= 0;
@@ -1738,40 +2153,40 @@ export class Renderer {
       glow(ctx, b.x, b.y, 92, 'rgba(150,225,255,0.46)');
     }
     // headlight beam + lens glints
-    const hl = this.localToBuffer(c, 3.55, -0.18);
+    const hl = this.localToBuffer(c, 3.75, -0.9375);
     ctx.save();
-    const beamGrad = ctx.createLinearGradient(hl.x, hl.y, hl.x + 200, hl.y + 30);
-    beamGrad.addColorStop(0, `rgba(255,226,150,${(0.28 * strength).toFixed(3)})`);
-    beamGrad.addColorStop(0.55, `rgba(255,214,130,${(0.12 * strength).toFixed(3)})`);
+    const beamGrad = ctx.createLinearGradient(hl.x, hl.y, hl.x + 150, hl.y + 40);
+    beamGrad.addColorStop(0, `rgba(255,226,150,${(0.26 * strength).toFixed(3)})`);
+    beamGrad.addColorStop(0.55, `rgba(255,214,130,${(0.11 * strength).toFixed(3)})`);
     beamGrad.addColorStop(1, 'rgba(255,200,120,0)');
     ctx.fillStyle = beamGrad;
     ctx.beginPath();
-    ctx.moveTo(hl.x, hl.y - 6);
-    ctx.lineTo(hl.x + 190, hl.y + 44);
-    ctx.lineTo(hl.x + 190, hl.y + 118);
-    ctx.lineTo(hl.x, hl.y + 10);
+    ctx.moveTo(hl.x - 2, hl.y - 5);
+    ctx.lineTo(hl.x + 156, hl.y + 34);
+    ctx.lineTo(hl.x + 156, hl.y + 86);
+    ctx.lineTo(hl.x - 2, hl.y + 6);
     ctx.closePath();
     ctx.fill();
     ctx.restore();
     glow(ctx, hl.x, hl.y, 16, `rgba(255,244,208,${(0.55 * strength).toFixed(3)})`);
     // tail & brake lights
-    const tl = this.localToBuffer(c, -3.34, -0.66);
+    const tl = this.localToBuffer(c, -3.36, -0.766);
     const braking = world.vehicle.cruise.brake > 0.25 && world.vehicle.mode === 'driving';
     if (braking) glow(ctx, tl.x, tl.y, 30, `rgba(255,70,56,${(0.5 * strength).toFixed(3)})`);
     else if (cold > 0.25) glow(ctx, tl.x, tl.y, 14, `rgba(255,84,70,${(0.26 * cold).toFixed(3)})`);
     // roof clearance amber lamps at night
     if (cold > 0.35) {
-      for (const lx of [120, 132, 144]) {
-        const p = this.localToBuffer(c, lx / 64 - 0.0, 85 / 64 + 0.02);
+      for (const lx of [2.97, 3.14, 3.31]) {
+        const p = this.localToBuffer(c, lx, 1.6);
         glow(ctx, p.x, p.y, 8, `rgba(255,180,90,${(0.35 * cold).toFixed(3)})`);
       }
     }
     ctx.restore();
 
     // ---- vignette frame
-    const vg = ctx.createRadialGradient(VIEW_W / 2, VIEW_H / 2, VIEW_H * 0.42, VIEW_W / 2, VIEW_H / 2, VIEW_W * 0.62);
+    const vg = ctx.createRadialGradient(VIEW_W / 2, VIEW_H / 2, VIEW_H * 0.46, VIEW_W / 2, VIEW_H / 2, VIEW_W * 0.64);
     vg.addColorStop(0, 'rgba(6,4,14,0)');
-    vg.addColorStop(1, `rgba(6,4,14,${(0.30 + 0.14 * cold).toFixed(3)})`);
+    vg.addColorStop(1, `rgba(6,4,14,${(0.24 + 0.10 * cold).toFixed(3)})`);
     ctx.fillStyle = vg;
     ctx.fillRect(0, 0, VIEW_W, VIEW_H);
   }

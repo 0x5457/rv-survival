@@ -71,4 +71,12 @@ export class Sfx {
   thud(): void {
     this.blip(90, 0.18, 'sine', 0.09, 0, 45);
   }
+  spray(): void {
+    this.blip(1240, 0.14, 'triangle', 0.03, 0, 420);
+    this.blip(880, 0.26, 'sawtooth', 0.016, 0.02, 240);
+    this.blip(1680, 0.08, 'square', 0.012, 0.0, 900);
+  }
+  deny(): void {
+    this.blip(190, 0.09, 'square', 0.035, 0, 140);
+  }
 }

@@ -583,6 +583,57 @@ export interface CrewDrawParams {
   hasProgressBar: boolean;
 }
 
+/** High-detail CC0 chibi walk sheet (4 frames, 64x64 cells, feet at y=60/58) + existing task bubble / progress bar overlay. */
+export function drawCrewSheet(ctx: Ctx, sheet: CanvasImageSource, p: CrewDrawParams, t: number, phase: number): void {
+  const { id, ix, iy } = p;
+  const zhou = id !== 1;
+  const f = p.facing >= 0 ? 1 : -1;
+  const down = p.activity === 'down';
+  if (down) {
+    ellipsePx(ctx, ix, iy, 12, 3, 'rgba(8,6,16,0.38)');
+    drawCrewDown(ctx, p, t, zhou);
+    return;
+  }
+  const working = p.activity === 'working';
+  const moving = p.activity === 'moving';
+  const stagger = p.activity === 'stagger';
+  // frame selection from distance walked (phase accumulates px / stride)
+  let frame = 0;
+  if (moving) frame = ((Math.floor(phase) % 4) + 4) % 4;
+  else if (working) frame = Math.floor(t * 6 + id) % 2 === 0 ? 1 : 3;
+  else frame = Math.floor(t * 0.9 + id * 0.6) % 4 === 0 && (t % 2.2) < 0.14 ? 1 : 0;
+  if (stagger) frame = Math.floor(t * 12) % 2 === 0 ? 1 : 3;
+  const wob = stagger ? Math.round(Math.sin(t * 34 + id) * 2) : 0;
+  const bob = moving || working ? (frame % 2 === 0 ? 0 : 0) : 0;
+  const cx = Math.round(ix + wob);
+  const footY = zhou ? 58 : 60;
+  const dy = Math.round(iy - footY + bob);
+  // ground shadow
+  ellipsePx(ctx, cx, iy, 13, 3.5, 'rgba(8,6,16,0.36)');
+  ctx.save();
+  ctx.translate(cx, 0);
+  ctx.scale(f, 1);
+  ctx.drawImage(sheet, frame * 64, 0, 64, 64, -19, dy, 64, 64);
+  ctx.restore();
+  // cold shiver
+  if (!working && p.bodyTempC < 35.3) {
+    const sh = Math.floor(t * 8 + id) % 2;
+    px(ctx, cx + (f > 0 ? -16 : 15), iy - 52 + sh, 1, 3, '#bfe9ff');
+    px(ctx, cx + (f > 0 ? -17 : 16), iy - 48 - sh, 1, 2, '#8fd4f2');
+  }
+  // stagger stars
+  if (stagger) {
+    for (let i = 0; i < 3; i++) {
+      const a = t * 6 + (i * Math.PI * 2) / 3;
+      const sx = cx + Math.round(Math.cos(a) * 12);
+      const sy = iy - 64 + Math.round(Math.sin(a) * 3);
+      px(ctx, sx, sy, 2, 2, '#ffe066');
+      px(ctx, sx + (i % 2), sy + 2, 1, 1, '#ffd166');
+    }
+  }
+  if (working) drawCrewBubble(ctx, cx, iy, p, t, false, 17);
+}
+
 export function drawCrewSprite(ctx: Ctx, p: CrewDrawParams, t: number): void {
   const { id, ix, iy, facing } = p;
   const zhou = id !== 1; // 1 = 阿禾 (mechanic girl), others = 老周 (veteran driver)
@@ -947,12 +998,12 @@ function drawTool(ctx: Ctx, kind: TaskKind | null, x: number, y: number, f: numb
   }
 }
 
-function drawCrewBubble(ctx: Ctx, ox: number, iy: number, p: CrewDrawParams, t: number, isStagger: boolean): void {
+function drawCrewBubble(ctx: Ctx, ox: number, iy: number, p: CrewDrawParams, t: number, isStagger: boolean, lift = 0): void {
   const kind = p.taskKind ?? 'idle';
   void isStagger;
   const bounce = Math.round(Math.sin(t * 3 + p.id) * 1);
   const bx = ox - 11;
-  const by = iy - 63 + bounce;
+  const by = iy - 63 - lift + bounce;
   // speech bubble with tail
   px(ctx, bx + 2, by, 20, 18, O);
   px(ctx, bx, by + 2, 24, 14, O);

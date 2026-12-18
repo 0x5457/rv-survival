@@ -60,6 +60,7 @@ export type Command =
   | { type: 'togglePipe'; kind: 'water' | 'waste' | 'exhaust'; a: number; b: number }
   | { type: 'setFlag'; key: string; value: number | boolean }
   | { type: 'startPump' } // oasis pumping while parked at POI
+  | { type: 'sprayFire'; cell?: number } // player hand-held extinguisher burst (cooldown in flags.fireSprayCooldownS)
   | { type: 'issueCrewOrder'; crewId?: number; order: 'hold' | 'auto' }
   | { type: 'restartScenario' };
 
@@ -80,6 +81,7 @@ export type DomainEvent =
   | { type: 'fireStarted'; cell: number; cause: 'short' | 'overheat' | 'spread' }
   | { type: 'fireSpread'; from: number; to: number }
   | { type: 'fireOut'; cell: number }
+  | { type: 'fireSprayed'; cell: number; hit: boolean; cooldownS: number }
   | { type: 'machineOverheat'; machineId: number; tempC: number; stage: 'warn' | 'derate' | 'damage' }
   | { type: 'engineDerated'; on: boolean; tempC: number }
   | { type: 'crewStagger'; crewId: number }

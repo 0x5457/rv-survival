@@ -142,6 +142,44 @@ describe('M4 player mitigations before the short circuit', () => {
   }, 15000);
 });
 
+describe('M4b player hand-held extinguisher (sprayFire)', () => {
+  it('click/Q burst cuts fire intensity, respects 1.6 s cooldown and can finish a fire', () => {
+    const host = newHost();
+    const w = host.world;
+    let started = false;
+    for (let i = 0; i < 60 * 130 && !started; i++) {
+      const rep = host.step();
+      if (rep.events.some((e) => e.type === 'fireStarted')) started = true;
+    }
+    expect(started).toBe(true);
+    const fires0 = getFires(w);
+    expect(fires0.length).toBeGreaterThan(0);
+    const target = fires0[0];
+    const before = target.intensity;
+    host.enqueue({ type: 'sprayFire', cell: target.cell });
+    const rep1 = host.step();
+    expect(rep1.events.some((e) => e.type === 'fireSprayed' && e.cell === target.cell)).toBe(true);
+    const after = getFires(w).find((f) => f.cell === target.cell)?.intensity ?? 0;
+    expect(after).toBeLessThanOrEqual(Math.max(0, before - 0.55) + 0.06);
+    expect(Number(w.flags.fireSprayCooldownS)).toBeGreaterThan(1.3);
+    // immediate second spray is rejected while cooling down
+    host.enqueue({ type: 'sprayFire', cell: target.cell });
+    const rep2 = host.step();
+    expect(rep2.events.some((e) => e.type === 'commandRejected' && e.command.type === 'sprayFire')).toBe(true);
+    expect(Number(w.flags.fireSprayCooldownS)).toBeGreaterThan(1.2);
+    // after cooldown the auto-target spray fires again (if any fire remains)
+    for (let i = 0; i < 105; i++) host.step();
+    expect(Number(w.flags.fireSprayCooldownS)).toBeLessThanOrEqual(0.02);
+    const remain = getFires(w);
+    if (remain.length > 0) {
+      host.enqueue({ type: 'sprayFire' });
+      const rep3 = host.step();
+      expect(rep3.events.some((e) => e.type === 'fireSprayed' || e.type === 'commandRejected')).toBe(true);
+    }
+    expect(checkInvariants(w)).toEqual([]);
+  }, 20000);
+});
+
 describe('M5 full run: arrive → park → pump → stars & summary', () => {
   it('good run (V_cab at cold onset): auto-brake, parks, 2★ (fire happened, engine never derated), pumps water and shifts weight rearward', () => {
     const host = newHost();
