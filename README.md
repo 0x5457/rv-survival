@@ -64,6 +64,21 @@ npm run bench      # 无头吞吐基准
 
 **尚未实现（MVP-2 / P1 方向，见 `docs/MVP_PLAN.md`）**：驻车建造编辑（铺管/布线/放机器）、逻辑信号层实装（恒温器/逻辑门/自动阀）、废气 gas 通道与排口、颗粒物堆积、蒸馏器与完整水循环、散落物惯性、岔路/多 POI/酸雨沙尘暴、船员技能/搬运链/直接操控、移动端触控、音频资产（目前只有 WebAudio 合成提示音）。
 
+## 部署（GitHub Pages）
+
+- **在线试玩**：<https://0x5457.github.io/rv-survival-pages/>
+- **私有源码仓库**：<https://github.com/0x5457/rv-survival>（private）
+- **产物仓库**：<https://github.com/0x5457/rv-survival-pages>（public，只放 `dist/` 构建产物）
+
+GitHub Free 计划的**私有仓库不能直接开启 Pages**（REST API 会返回 422 `Your current plan does not support GitHub Pages for this repository.`），因此采用「私有源码 + 公开产物」的两仓库方案：
+
+1. 每次 push 到 `master`（或手动触发）时，私有仓库的 Actions 工作流 `.github/workflows/deploy-pages.yml` 运行：`npm ci` → `npm test`（40 项无头测试）→ `npm run build`。
+2. 通过 `peaceiris/actions-gh-pages@v4` 用 **专用 ed25519 部署密钥**（仓库 secret `PAGES_DEPLOY_KEY`；对应 deploy key 仅对 `rv-survival-pages` 有 write 权限）把 `dist/` 推到公开产物仓库的 `main` 分支（每次强制孤儿提交，保持产物干净）。
+3. 公开产物仓库启用 Pages（legacy branch build，源为 `main` + `.nojekyll`），对外地址即 <https://0x5457.github.io/rv-survival-pages/>。Vite `base: './'` 使用相对资源路径，天然适配项目页子路径。
+
+> 注意：Pages 站点本身是公开可访问的，访问者拿到的打包 JS 即完整游戏逻辑；私有仓库与产物仓库里都不含任何密钥（部署私钥只存在私有仓库的 Actions Secret 中，本地生成文件已删除）。
+> 如果以后升级到 GitHub Pro/Team，可以改回单仓库 Pages（`actions/deploy-pages`）并删除 `rv-survival-pages` 仓库；或者把 `rv-survival` 直接改为 public 并启用它的 Pages。
+
 ## 工程结构
 
 ```
