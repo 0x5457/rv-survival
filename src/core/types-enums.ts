@@ -53,6 +53,11 @@ export type Command =
   | { type: 'setJackTarget'; deployed: boolean }
   | { type: 'toggleJack' }
   | { type: 'relocateBallast'; itemId: number; toCell: number }
+  | { type: 'buildModule'; defId: string; x: number; y: number }
+  | { type: 'removeModule'; machineId: number }
+  | { type: 'moveModule'; machineId: number; x: number; y: number }
+  | { type: 'toggleWire'; kind: 'power' | 'signal'; a: number; b: number }
+  | { type: 'togglePipe'; kind: 'water' | 'waste' | 'exhaust'; a: number; b: number }
   | { type: 'setFlag'; key: string; value: number | boolean }
   | { type: 'startPump' } // oasis pumping while parked at POI
   | { type: 'issueCrewOrder'; crewId?: number; order: 'hold' | 'auto' }
@@ -85,6 +90,7 @@ export type DomainEvent =
   | { type: 'crewDown'; crewId: number }
   | { type: 'arrivedAtPOI'; poiId: string }
   | { type: 'ballastMoved'; itemId: number; cell: number }
+  | { type: 'buildChanged'; action: 'place' | 'remove' | 'move' | 'wire' | 'pipe'; label: string }
   | { type: 'valveChanged'; valveKind: 'pipe' | 'heat'; edgeId: number; open: boolean }
   | { type: 'objectiveUpdated'; key: string; value: number; done: boolean }
   | { type: 'alert'; level: 'info' | 'warn' | 'danger'; text: string }

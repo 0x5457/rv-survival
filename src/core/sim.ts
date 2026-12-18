@@ -14,6 +14,8 @@ import { stepCrewAI, stepCrewLocomotion, stepCrewNeeds, stepCrewWork } from './s
 import { stepWorldMeta } from './systems/world';
 import { cellIdx, clamp } from './grid-utils';
 import { T } from './tuning';
+import { MODULE_DEFS } from './data';
+import { canPlaceModule, placeModule, removeMachine, moveMachine, toggleWireEdge, togglePipeEdge } from './build';
 
 export { SIM_HZ };
 
@@ -163,6 +165,55 @@ export function applyCommand(world: WorldState, cmd: Command, ctx: SimContext): 
         world.scenario.pump.active = true;
       }
       ctx.emit({ type: 'pumpStarted' });
+      ack(ctx, cmd);
+      return true;
+    }
+    case 'buildModule': {
+      if (veh.mode !== 'parked') { reject(ctx, cmd, '只能在驻车时改装：先刹停并按 J 展开支腿'); return false; }
+      const def = MODULE_DEFS[cmd.defId];
+      if (!def) { reject(ctx, cmd, '未知的设备类型'); return false; }
+      const chk = canPlaceModule(world, cmd.defId, cmd.x, cmd.y);
+      if (!chk.ok) { reject(ctx, cmd, chk.reason); return false; }
+      placeModule(world, cmd.defId, cmd.x, cmd.y);
+      ctx.emit({ type: 'buildChanged', action: 'place', label: `已放置 ${def.name}（${def.massKg} kg）` });
+      ack(ctx, cmd);
+      return true;
+    }
+    case 'removeModule': {
+      if (veh.mode !== 'parked') { reject(ctx, cmd, '只能在驻车时改装：先刹停并按 J 展开支腿'); return false; }
+      const m = world.machines[cmd.machineId];
+      if (!m) { reject(ctx, cmd, '找不到要拆除的设备'); return false; }
+      const removedKg = Math.round(m.massKg + (m.tank?.kg ?? 0));
+      removeMachine(world, cmd.machineId);
+      ctx.emit({ type: 'buildChanged', action: 'remove', label: `已拆除 ${m.name}（-${removedKg} kg）` });
+      ack(ctx, cmd);
+      return true;
+    }
+    case 'moveModule': {
+      if (veh.mode !== 'parked') { reject(ctx, cmd, '只能在驻车时改装：先刹停并按 J 展开支腿'); return false; }
+      const m = world.machines[cmd.machineId];
+      if (!m) { reject(ctx, cmd, '找不到要移动的设备'); return false; }
+      const chk = canPlaceModule(world, m.defId, cmd.x, cmd.y, m.id);
+      if (!chk.ok) { reject(ctx, cmd, chk.reason); return false; }
+      if (m.x === cmd.x && m.y === cmd.y) { ack(ctx, cmd); return true; }
+      moveMachine(world, cmd.machineId, cmd.x, cmd.y);
+      ctx.emit({ type: 'buildChanged', action: 'move', label: `已移动 ${m.name} 至 (${cmd.x}, ${cmd.y})` });
+      ack(ctx, cmd);
+      return true;
+    }
+    case 'toggleWire': {
+      if (veh.mode !== 'parked') { reject(ctx, cmd, '只能在驻车时布线：先刹停并按 J 展开支腿'); return false; }
+      const state = toggleWireEdge(world, cmd.kind, cmd.a, cmd.b);
+      if (state === null) { reject(ctx, cmd, '导线只能连接上下左右相邻的两格'); return false; }
+      ctx.emit({ type: 'buildChanged', action: 'wire', label: `${cmd.kind === 'power' ? '电力线' : '信号线'}已${state ? '连通' : '拆除'}` });
+      ack(ctx, cmd);
+      return true;
+    }
+    case 'togglePipe': {
+      if (veh.mode !== 'parked') { reject(ctx, cmd, '只能在驻车时铺管：先刹停并按 J 展开支腿'); return false; }
+      const state = togglePipeEdge(world, cmd.kind, cmd.a, cmd.b);
+      if (state === null) { reject(ctx, cmd, '水管只能连接上下左右相邻的两格'); return false; }
+      ctx.emit({ type: 'buildChanged', action: 'pipe', label: `水管已${state ? '铺设' : '拆除'}` });
       ack(ctx, cmd);
       return true;
     }

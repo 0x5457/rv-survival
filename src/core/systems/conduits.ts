@@ -217,8 +217,10 @@ function solveKind(world: WorldState, ctx: SimContext, kind: Exclude<PipeEdge['k
       if (dist[i] !== d || !capable(edges[i])) continue;
       const e = edges[i];
       if (e.contents.length === 0) continue;
+      // push toward lower-dist edges; same-dist neighbours are allowed as secondary targets so slack can
+      // migrate sideways across branched layers (needed once players draw/reroute pipes in build mode)
       const targets = adj[i]
-        .filter((j) => dist[j] < d && capable(edges[j]))
+        .filter((j) => dist[j] < INF && dist[j] <= d && capable(edges[j]))
         .sort((x, y) => dist[x] - dist[y] || edges[x].id - edges[y].id);
       if (targets.length === 0) continue;
       let budget = e.flowRateKgPerS * dt;
