@@ -1,9 +1,8 @@
-name: Deploy GitHub Pages (public dist repo)
+name: Deploy GitHub Pages
 
-# 私有源码仓库（本仓库）在 GitHub Free 计划下不能直接开启 Pages，
-# 因此：测试 + 构建在私有仓库的 Actions 里完成，再把 dist/ 产物用专用部署密钥（仅对该公开产物仓库有写权限）
-# 推送到公开仓库 0x5457/rv-survival-pages 的 main 分支，由它的 Pages（legacy branch build）对外提供访问。
-# 任何 push 到 master 或手动 workflow_dispatch 都会自动重新部署。
+# 公开源码仓库 0x5457/rv-survival → GitHub Pages（Actions 部署）
+# 任何 push 到 master 或手动 workflow_dispatch 都会自动测试、构建并发布 dist/。
+# 站点地址：https://0x5457.github.io/rv-survival/
 
 on:
   push:
@@ -12,40 +11,44 @@ on:
 
 permissions:
   contents: read
+  pages: write
+  id-token: write
 
 concurrency:
-  group: pages-deploy
-  cancel-in-progress: true
+  group: pages
+  cancel-in-progress: false
 
 jobs:
-  build-and-publish:
+  build:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout private source
+      - name: Checkout
         uses: actions/checkout@v4
-
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
-
       - name: Install dependencies
         run: npm ci
-
       - name: Unit & scenario tests
         run: npm test
-
       - name: Build production bundle
         run: npm run build
-
-      - name: Publish dist/ to public Pages repo
-        uses: peaceiris/actions-gh-pages@v4
+      - name: Configure Pages
+        uses: actions/configure-pages@v5
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
         with:
-          deploy_key: ${{ secrets.PAGES_DEPLOY_KEY }}
-          external_repository: 0x5457/rv-survival-pages
-          publish_branch: main
-          publish_dir: ./dist
-          force_orphan: true
-          enable_jekyll: false
-          commit_message: 'deploy: ${{ github.sha }}'
+          path: ./dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
